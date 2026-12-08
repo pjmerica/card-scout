@@ -46,20 +46,33 @@ def fetch(url: str, retries: int = 2, timeout: int = 25, max_wait: float = 8) ->
     return None
 
 
+def fetch_head_status(url: str, max_bytes: int = 60000, retries: int = 1) -> tuple[int, str | None]:
+    """Fetch only the first chunk of a page (enough for <title>/<meta>). Returns (HTTP status, text);
+    status 0 = network error. 429/5xx are retried once after a short pause."""
+    status = 0
+    for attempt in range(retries + 1):
+        try:
+            with session.get(url, timeout=20, stream=True) as r:
+                status = r.status_code
+                if status == 200:
+                    buf = b""
+                    for chunk in r.iter_content(8192):
+                        buf += chunk
+                        if len(buf) >= max_bytes or b"</title>" in buf:
+                            break
+                    return status, buf.decode("utf-8", errors="replace")
+        except requests.RequestException:
+            status = 0
+        if status not in (0, 429, 500, 502, 503, 504):
+            break
+        if attempt < retries:
+            time.sleep(2 + attempt * 3)
+    return status, None
+
+
 def fetch_head(url: str, max_bytes: int = 60000) -> str | None:
     """Fetch only the first chunk of a page (enough for <title>/<meta>)."""
-    try:
-        with session.get(url, timeout=20, stream=True) as r:
-            if r.status_code != 200:
-                return None
-            buf = b""
-            for chunk in r.iter_content(8192):
-                buf += chunk
-                if len(buf) >= max_bytes or b"</title>" in buf:
-                    break
-            return buf.decode("utf-8", errors="replace")
-    except requests.RequestException:
-        return None
+    return fetch_head_status(url, max_bytes, retries=0)[1]
 
 
 def clean_text(s: str, limit: int = 400) -> str:

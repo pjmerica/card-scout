@@ -20,9 +20,12 @@ from pathlib import Path
 SITE = Path(__file__).resolve().parents[1] / "site"
 TITLE = "Site health: needs attention"
 
-# Thresholds: well below a normal run (FM ~237, DoC ~84, Rakuten ~100, news ~140, 24/25 sources)
+# Thresholds: well below a normal run (FM ~237, DoC ~84, Rakuten ~100, BeFrugal ~70, bank bonuses ~265,
+# news ~140, 35/37 sources)
 MIN = {"Frequent Miler: Best Card Offers": 150, "Doctor of Credit: Best Sign-up Bonuses": 40,
-       "Rakuten cash-back rates": 70}
+       "Rakuten cash-back rates": 70, "BeFrugal cash-back rates": 40, "Doctor of Credit: Best Bank Bonuses": 100}
+# Judged on whether the page parsed (ok), not the count: a week with no current transfer bonus is real
+MUST_PARSE = ["Frequent Miler: Transfer bonuses"]
 MIN_NEWS = 50
 MIN_SOURCE_SHARE = 0.80
 
@@ -48,6 +51,10 @@ def check() -> tuple[list[str], list[str]]:
         if n < floor:
             problems.append(f"**{name}** returned {n} (expected {floor}+). Its page layout may have changed: "
                             f"see HANDOFF.md §4 for the parser")
+    for name in MUST_PARSE:
+        s = by_name.get(name)
+        if not (s and s["ok"]):
+            problems.append(f"**{name}** could not be read. Its page layout may have changed: see HANDOFF.md §4")
     if c["news"] < MIN_NEWS:
         problems.append(f"Only {c['news']} news posts (normally ~140)")
     # Reddit stays off until API keys are added, so it never counts against health

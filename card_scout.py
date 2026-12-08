@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 """
 Card Scout: the best credit card sign-up offers, card-linked shopping offers, card/points
-news and Rakuten cash-back rates, ranked and published as a static site.
+news, cash-back portal rates, transfer bonuses and bank bonuses, ranked and published as a static site.
 
 Pipeline
   1. Gather   (in parallel)
               - Frequent Miler "Best Credit Card Offers" table (first-year value estimates)
               - Doctor of Credit "Best Current Sign Up Bonuses" list (spend, fee, elevated)
-              - Rakuten cash-back rates for ~120 clothing / department stores
+              - Rakuten and BeFrugal cash-back rates for ~120 clothing / department stores
+              - Frequent Miler transfer bonuses (current + every past one, for context)
+              - Doctor of Credit "Best Bank Account Bonuses"
               - card news RSS (Doctor of Credit, TPG, OMAAT, Frequent Miler, ...) + Slickdeals searches
               - optional Reddit (needs API keys)
   2. Rank     offers by first-year value model (cards.py); news by explainable score (news.py)
-  3. Remember compare with the previous run (history.py): value-up / new offers, elevated rates, NEW news
+  3. Remember compare with the previous run (history.py): value-up / new offers, elevated rates, NEW news,
+              new bank bonuses; also caches the portals' store pages
   4. Publish  site/index.html, cards.json, offers.csv, history.json
 
 Usage:
@@ -35,6 +38,7 @@ from urllib.parse import quote_plus
 
 import requests
 
+import bonuses
 import cards
 import config as C
 import history
@@ -126,11 +130,28 @@ def gather_offers() -> tuple[list[dict], list[dict]]:
     ]
 
 
-def gather_rakuten() -> tuple[list[dict], list[dict]]:
-    rates = cards.rakuten_rates()
-    print(f"  rakuten: {len(rates)} store rates")
-    return rates, [{"name": "Rakuten cash-back rates", "url": "https://www.rakuten.com/stores/all", "kind": "cash back",
-                    "ok": bool(rates), "count": len(rates)}]
+def gather_portal(portal: str, cache: dict) -> tuple[list[dict], list[dict]]:
+    rates = cards.portal_rates(portal, cache=cache)
+    label = cards.PORTALS[portal]["label"]
+    print(f"  {portal}: {len(rates)} store rates")
+    home = {"rakuten": "https://www.rakuten.com/stores/all", "befrugal": "https://www.befrugal.com/coupons/stores/"}[portal]
+    return rates, [{"name": f"{label} cash-back rates", "url": home, "kind": "cash back", "ok": bool(rates),
+                    "count": len(rates)}]
+
+
+def gather_transfers() -> tuple[list[dict], list[dict]]:
+    rows, past = bonuses.transfer_bonuses()
+    print(f"  transfer bonuses: {len(rows)} current ({past} past read for context)")
+    # ok = the page parsed (the past table always has hundreds of rows); zero current bonuses can be real
+    return rows, [{"name": "Frequent Miler: Transfer bonuses", "url": bonuses.FM_TRANSFER_URL, "kind": "transfer bonuses",
+                   "ok": past >= 100, "count": len(rows), "past": past}]
+
+
+def gather_bank() -> tuple[list[dict], list[dict]]:
+    rows = bonuses.bank_bonuses()
+    print(f"  bank bonuses: {len(rows)}")
+    return rows, [{"name": "Doctor of Credit: Best Bank Bonuses", "url": bonuses.DOC_BANK_URL, "kind": "bank bonuses",
+                   "ok": bool(rows), "count": len(rows)}]
 
 
 def apply_offer_history_signals(offers: list[dict]) -> None:
@@ -144,8 +165,10 @@ def apply_offer_history_signals(offers: list[dict]) -> None:
     offers.sort(key=lambda x: -x["score"])
 
 
-def write_outputs(offers, rates, items, status, hist) -> Path:
+def write_outputs(offers, rates, items, status, hist, extra=None) -> Path:
     SITE.mkdir(exist_ok=True)
+    extra = extra or {}
+    portals, transfers, bank = extra.get("portals", []), extra.get("transfers", []), extra.get("bank", [])
     data = {
         "generated": NOW.isoformat(),
         "counts": {
@@ -155,9 +178,16 @@ def write_outputs(offers, rates, items, status, hist) -> Path:
             "value_up": sum(1 for o in offers if o.get("value_up")), "new_news": sum(1 for i in items if i.is_new),
             "sources_ok": sum(1 for s in status if s["ok"]), "sources_total": len(status),
             "runs_tracked": len(hist.get("runs", [])),
+            "befrugal": len(extra.get("befrugal", [])), "portal_stores": len(portals),
+            "transfers": len(transfers), "bank": len(bank),
+            "bank_new": sum(1 for b in bank if b.get("is_new")),
         },
         "offers": offers,
-        "rakuten": rates,
+        "rakuten": rates,  # Deal Scout reads this list (HANDOFF 4b): keep its fields
+        "befrugal": extra.get("befrugal", []),
+        "portals": portals,
+        "transfers": transfers,
+        "bank": bank,
         "news": [{k: v for k, v in asdict(i).items() if k not in ("boost", "feed_tags", "thread_id", "price",
                                                                    "staff_pick", "expires", "kind")}
                  for i in items[:400]],
@@ -192,28 +222,46 @@ def main() -> int:
     hist = history.load(SITE / "history.json")
     print(f"History: {len(hist['offers'])} offers, {len(hist['rakuten'])} Rakuten stores, {len(hist['runs'])} runs")
     print("Gathering…")
-    with cf.ThreadPoolExecutor(max_workers=3) as ex:
-        fo, fr, fn = ex.submit(gather_offers), ex.submit(gather_rakuten), ex.submit(gather_news)
+    slugs = hist["slugs"]
+    with cf.ThreadPoolExecutor(max_workers=6) as ex:
+        fo, fn = ex.submit(gather_offers), ex.submit(gather_news)
+        fr = ex.submit(gather_portal, "rakuten", slugs.setdefault("rakuten", {}))
+        fb = ex.submit(gather_portal, "befrugal", slugs.setdefault("befrugal", {}))
+        ft, fk = ex.submit(gather_transfers), ex.submit(gather_bank)
         offers, st_o = fo.result()
         rates, st_r = fr.result()
+        bf, st_b = fb.result()
+        transfers, st_t = ft.result()
+        bank, st_k = fk.result()
         raw, st_n = fn.result()
-    status = st_o + st_r + st_n
+    status = st_o + st_r + st_b + st_t + st_k + st_n
     items = news.process(raw)
     history.apply_offers(hist, offers)
     apply_offer_history_signals(offers)
     history.apply_rakuten(hist, rates)
+    history.apply_rates(hist, "befrugal", bf)
+    history.apply_bank(hist, bank)
     history.apply_news(hist, items)
-    out = write_outputs(offers, rates, items, status, hist)
+    portals = cards.compare_portals({"rakuten": rates, "befrugal": bf})
+    out = write_outputs(offers, rates, items, status, hist,
+                        {"befrugal": bf, "portals": portals, "transfers": transfers, "bank": bank})
 
-    print(f"\nDone in {time.time() - t0:.0f}s: {len(offers)} offers, {len(rates)} Rakuten rates, {len(items)} news posts")
+    print(f"\nDone in {time.time() - t0:.0f}s: {len(offers)} offers, {len(rates)} Rakuten + {len(bf)} BeFrugal rates, "
+          f"{len(transfers)} transfer bonuses, {len(bank)} bank bonuses, {len(items)} news posts")
     print("\nTop personal card offers:")
     for o in [o for o in offers if not o["business"]][:8]:
         print(f"  {o['score']:5.1f}  {o['name'][:50]:50} ${o['value'] or 0:>5,}  {' · '.join(o['reasons'][1:3])}")
     print("\nTop business card offers:")
     for o in [o for o in offers if o["business"]][:4]:
         print(f"  {o['score']:5.1f}  {o['name'][:50]:50} ${o['value'] or 0:>5,}")
-    print("\nBest Rakuten rates:")
-    print("  " + ", ".join(f"{r['store']} {r['rate']}" for r in rates[:12]))
+    print("\nBest cash back (any portal):")
+    print("  " + ", ".join(f"{p['store']} {p['best_pct']:g}% ({p['best']})" for p in portals[:12] if p["best"]))
+    print("\nTransfer bonuses:")
+    for t in transfers:
+        print(f"  {t['pct']}% {t['from']} -> {t['to']} (ends {t['end']}) {' · '.join(t['reasons'][:1])}")
+    print(f"\nBank bonuses: {len(bank)} ({sum(1 for b in bank if b.get('is_new'))} new); top of Doctor of Credit's list:")
+    for b in bank[:5]:
+        print(f"  {b['name']}")
     print("\nTop card news:")
     for i in items[:8]:
         print(f"  {i.score:5.1f}  [{i.card_category}] {i.title[:90]}")

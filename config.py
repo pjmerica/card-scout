@@ -27,7 +27,23 @@ FEEDS = [
     {"name": "View from the Wing", "boost": 0, "url": "https://viewfromthewing.com/feed/"},
     {"name": "CreditCards.com", "boost": 0, "url": "https://www.creditcards.com/news/feed/"},
     {"name": "NerdWallet", "boost": 0, "url": "https://www.nerdwallet.com/blog/feed/"},
+    # Added 2026-12-07. Doctor of Credit's tag feeds keep card-linked offer and portal posts for longer than
+    # its main feed (15 posts each); they count as one site with it for the multi-source bonus (news.publishers).
+    {"name": "Doctor of Credit (Amex Offers)", "boost": 6, "url": "https://www.doctorofcredit.com/tag/amex-offers/feed/"},
+    {"name": "Doctor of Credit (Chase Offers)", "boost": 6, "url": "https://www.doctorofcredit.com/tag/chase-offers/feed/"},
+    {"name": "Doctor of Credit (Shopping Portals)", "boost": 6,
+     "url": "https://www.doctorofcredit.com/tag/shopping-portals/feed/"},
+    {"name": "Miles to Memories", "boost": 2, "url": "https://milestomemories.com/feed/"},
+    # The English edition; the default feed is in Chinese (why it was dropped before)
+    {"name": "US Credit Card Guide", "boost": 2, "url": "https://www.uscreditcardguide.com/en/feed/"},
+    {"name": "AwardWallet", "boost": 0, "url": "https://awardwallet.com/blog/feed/"},
+    {"name": "Danny the Deal Guru", "boost": 0, "url": "https://www.dannydealguru.com/feed/"},
+    {"name": "10xTravel", "boost": 0, "url": "https://10xtravel.com/feed/"},
+    {"name": "Hustler Money Blog", "boost": 0, "url": "https://www.hustlermoneyblog.com/feed/"},
 ]
+# Checked and left out (2026-12-07): Bank Deal Guy (same posts as Hustler Money Blog), CardRatings and Points with a
+# Crew (mostly evergreen reviews / travel), LoyaltyLobby (robots.txt opts out of AI tools), Forbes Advisor (403),
+# CNBC Select / Bankrate (no feed).
 
 # Slickdeals keyword searches for card-linked offers, portals and bonuses (one RSS query each)
 SLICKDEALS_QUERIES = [

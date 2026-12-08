@@ -1,8 +1,8 @@
 # Card Scout
 
 The best **credit card sign-up offers**, ranked by estimated first-year value, plus **card-linked shopping offers**,
-**card and points news**, and **Rakuten cash-back rates** for clothing and department stores. GitHub Actions
-re-scrapes every 4 hours and redeploys to GitHub Pages:
+**card and points news**, **Rakuten and BeFrugal cash-back rates** for clothing and department stores, **point transfer
+bonuses** and **bank account bonuses**. GitHub Actions re-scrapes every 4 hours and redeploys to GitHub Pages:
 
 **https://pjmerica.github.io/card-scout/**
 
@@ -15,7 +15,9 @@ Companion site for the deals themselves: [Deal Scout](https://pjmerica.github.io
 |---|---|
 | 💳 Sign-up offers | About 270 cards (personal and business). Each shows the offer, estimated first-year value, minimum spend, annual fee, why it ranks, and badges (Value up, New, Elevated, DoC pick, Targeted, Shopping perk). Filters: no fee in year 1, minimum spend of $5k or less |
 | 📰 Card news & offers | Card-linked offers (Amex, Chase, Capital One), portal deals, sign-up bonus news, bank bonuses and transfer bonuses, ranked with reasons. A NEW badge marks posts that appeared since the last run |
-| 💸 Cash back | Rakuten rates for about 100 clothing and department stores, with usual and highest-seen rates and an Elevated flag |
+| 💸 Cash back | Rakuten and BeFrugal side by side for about 100 clothing and department stores, the better rate shaded, with usual and highest-seen rates and an Elevated flag |
+| 🔁 Transfer bonuses | Current and upcoming bank-points → airline/hotel transfer bonuses (Frequent Miler), each compared with every past bonus for the same pair since 2017 (biggest ever, ties the best, first time) |
+| 🏦 Bank bonuses | About 265 bank account bonuses from Doctor of Credit, in its order: direct deposit, soft/hard pull, card funding and states. Filters: account type, your state, no direct deposit; sort by size |
 | 📋 Playbook | Evergreen guidance for stacking a portal, a card-linked offer, the right card and a promo code |
 | ⚙️ How it works | The ranking formulas, plus every source with live status and item count |
 
@@ -28,6 +30,10 @@ python tests/test_cards.py && node tests/smoke.js site/index.html
 ```
 
 Output: `site/index.html`, `site/cards.json`, `site/offers.csv`, `site/history.json` (`site/` is gitignored; CI builds it).
+
+Sources: Frequent Miler (card offers, transfer bonuses), Doctor of Credit (card offers, bank bonuses, news), Rakuten,
+BeFrugal, about 20 card and points blogs, and Slickdeals searches. The full list, with what each one breaks on, is in
+[HANDOFF.md](HANDOFF.md) §4 and on the site's "How it works" tab.
 
 ## Optional: Reddit
 

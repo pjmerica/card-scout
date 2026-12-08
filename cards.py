@@ -4,19 +4,21 @@ Credit card intelligence:
     first-year value estimate (bonus value + credits - fee).
   * Doctor of Credit "Best Current Credit Card Sign Up Bonuses": a curated pick list,
     with spend requirement, timeframe and annual fee.
-  * Rakuten cash-back rates for clothing / department stores.
-These are merged and ranked by a transparent first-year value model.
+  * Cash-back portal rates (Rakuten, BeFrugal) for clothing / department stores.
+The two offer lists are merged and ranked by a transparent first-year value model.
 """
 from __future__ import annotations
 
 import concurrent.futures as cf
 import html
 import re
+from datetime import timedelta
 
 from bs4 import BeautifulSoup
 
 import config as C
-from feeds import fetch, fetch_head
+from feeds import fetch, fetch_head_status
+from models import NOW
 
 FM_URL = "https://frequentmiler.com/best-credit-card-offers/"
 DOC_URL = "https://www.doctorofcredit.com/best-current-credit-card-sign-bonuses/"
@@ -225,52 +227,149 @@ def best_card_offers() -> tuple[list[dict], dict]:
 
 
 # ---------------------------------------------------------------------------
-# Rakuten cash-back rates for clothing stores
+# Cash-back portal rates for clothing stores (Rakuten, BeFrugal)
+# Store pages are found by guessing slugs from the store name and checked against the page <title>,
+# which carries the rate. Resolved slugs are cached in history.json (`slugs`), so a normal run makes
+# one request per store and portal; stores a portal doesn't carry are re-tried after SLUG_RETRY_DAYS.
 # ---------------------------------------------------------------------------
+SLUG_RETRY_DAYS = 7
+SLUG_MISSES_TO_SKIP = 3
+GENERIC_WORDS = r"sportswear|company|online|store|stores|usa|us|inc|official|the"
+
+
 def _norm(s: str) -> str:
     return re.sub(r"[^a-z0-9]", "", html.unescape(s).lower().replace("&", "and"))
 
 
-def rakuten_rates(workers: int = 6) -> list[dict]:
-    def slugs(name: str) -> list[str]:
-        base = html.unescape(name).lower().replace("’", "'")
-        a = re.sub(r"[^a-z0-9]", "", base.replace("&", ""))
-        b = re.sub(r"[^a-z0-9]", "", base.replace("&", "and"))
-        c = re.sub(r"[^a-z0-9]+", "-", base.replace("'", "").replace("&", "and")).strip("-")
-        d = re.sub(r"[^a-z0-9]", "", base.split(" ")[0])
-        out = []
-        for x in (a, b, c, d):
-            if x and x not in out:
-                out.append(x)
-        return out
+def _slugs(name: str) -> list[str]:
+    base = html.unescape(name).lower().replace("’", "'")
+    a = re.sub(r"[^a-z0-9]", "", base.replace("&", ""))
+    b = re.sub(r"[^a-z0-9]", "", base.replace("&", "and"))
+    c = re.sub(r"[^a-z0-9]+", "-", base.replace("'", "").replace("&", "and")).strip("-")
+    d = re.sub(r"[^a-z0-9]", "", base.split(" ")[0])
+    out = []
+    for x in (a, b, c, d):
+        if x and x not in out:
+            out.append(x)
+    return out
+
+
+def _title(head: str | None) -> str:
+    t = re.search(r"<title>(.*?)</title>", head or "", re.S)
+    return re.sub(r"\s+", " ", html.unescape(t.group(1))).strip() if t else ""
+
+
+def _rate_fields(rate_txt: str) -> tuple[str, float]:
+    pct = re.search(r"(\d+(?:\.\d+)?)%", rate_txt)
+    return (rate_txt if rate_txt.lower() != "no" else "None"), (float(pct.group(1)) if pct else 0.0)
+
+
+def parse_rakuten_title(title: str, name: str) -> tuple[str, str] | None | bool:
+    """Rakuten: "Old Navy Coupons, Promo Codes & 2% Cash Back - December 2026 | Rakuten".
+    Returns (store, rate text), None for a valid page without a readable rate, False for the wrong page."""
+    first = re.sub(r"[^a-z0-9]", "", html.unescape(name).lower().split(" ")[0].replace("’", "'"))
+    if "Cash Back" not in title or first[:4] not in re.sub(r"[^a-z0-9]", "", title.lower()):
+        return False
+    m = re.search(r"&\s*((?:Up to\s+)?(?:\d+(?:\.\d+)?%|\$\d+(?:\.\d+)?)|No)\s+Cash Back", title, re.I)
+    if not m:
+        return None
+    return (re.split(r"\s+Coupons", title)[0].strip() or name), m.group(1)
+
+
+def _same_store(name: str, title_store: str) -> bool:
+    """Strict name check, so a redirect to a sister store ("Nordstrom" for "Nordstrom Rack") is rejected."""
+    strip = lambda s: re.sub(rf"\b(?:{GENERIC_WORDS})\b", " ", html.unescape(s).lower())  # noqa: E731
+    a, b = _norm(strip(name)), _norm(strip(title_store))
+    return bool(a and b) and (a == b or (len(a) >= 4 and b.startswith(a) and len(b) - len(a) <= 3))
+
+
+def parse_befrugal_title(title: str, name: str) -> tuple[str, str] | None | bool:
+    """BeFrugal: "Old Navy 9.1% Cash Back + 10 Coupons, Promo Codes & Deals"; without cash back the rate is
+    missing ("Nordstrom Rack Cash Back + 4 Coupons"); a store it doesn't carry redirects elsewhere."""
+    m = re.match(r"(.+?)\s+((?:Up to\s+)?(?:\d+(?:\.\d+)?%|\$\d+(?:\.\d+)?)\s+)?Cash Back\b", title, re.I)
+    if not m or not _same_store(name, m.group(1)):
+        return False
+    if not m.group(2):
+        return None
+    return m.group(1).strip(), re.sub(r"(\d)\.0%", r"\1%", m.group(2).strip())
+
+
+PORTALS = {
+    "rakuten": {"label": "Rakuten", "url": "https://www.rakuten.com/shop/{}", "parse": parse_rakuten_title},
+    "befrugal": {"label": "BeFrugal", "url": "https://www.befrugal.com/store/{}/", "parse": parse_befrugal_title},
+}
+
+
+def portal_rates(portal: str, names: list[str] | None = None, cache: dict | None = None, workers: int = 6) -> list[dict]:
+    """Current rate per store at one portal. `cache` (history["slugs"][portal]) maps store name ->
+    {"slug": str ("" = not carried), "checked": iso}; it is updated in place."""
+    P = PORTALS[portal]
+    cache = {} if cache is None else cache
+    now = NOW.isoformat()
+    retry_before = (NOW - timedelta(days=SLUG_RETRY_DAYS)).isoformat()
 
     def run(name):
-        first = re.sub(r"[^a-z0-9]", "", html.unescape(name).lower().split(" ")[0].replace("’", "'"))
-        for slug in slugs(name):
-            head = fetch_head(f"https://www.rakuten.com/shop/{slug}")
-            if not head:
+        c = cache.get(name) or {}
+        if c.get("slug") == "" and c.get("misses", 0) >= SLUG_MISSES_TO_SKIP and c.get("checked", "") > retry_before:
+            return name, None, c  # missing on several runs in a row: skip until the retry date
+        guesses = _slugs(name)
+        loose = guesses[-1] if len(guesses) > 1 and guesses[-1] == _slugs(name.split(" ")[0])[0] else None
+        order = ([c["slug"]] if c.get("slug") else []) + [s for s in guesses if s != c.get("slug")]
+        for slug in order:
+            status, head = fetch_head_status(P["url"].format(slug))
+            if status not in (200, 404, 410):
+                # throttled or network error: skip this store for this run and keep its cache entry, so a
+                # passing glitch neither hides the store for a week nor maps it to a later, looser guess
+                return name, None, cache.get(name)
+            res = P["parse"](_title(head), name)
+            if res is False:
                 continue
-            t = re.search(r"<title>(.*?)</title>", head, re.S)
-            title = html.unescape(t.group(1)) if t else ""
-            if "Cash Back" in title and first[:4] in re.sub(r"[^a-z0-9]", "", title.lower()):
-                break
-        else:
-            return None
-        m = re.search(r"&\s*((?:Up to\s+)?(?:\d+(?:\.\d+)?%|\$\d+(?:\.\d+)?)|No)\s+Cash Back", title, re.I)
-        if not m:
-            return None
-        rate_txt = m.group(1)
-        pct = re.search(r"(\d+(?:\.\d+)?)%", rate_txt)
-        store_name = re.split(r"\s+Coupons", title)[0].strip() or name
-        return {"store": store_name, "slug": slug, "rate": rate_txt if rate_txt.lower() != "no" else "None",
-                "pct": float(pct.group(1)) if pct else 0.0, "url": f"https://www.rakuten.com/shop/{slug}"}
+            # a match on the loose first-word guess ("jcrew" for "J.Crew Factory") is used but never cached:
+            # it can be the sister store, found only because the real page failed this time
+            entry = cache.get(name) if slug == loose and slug != c.get("slug") else {"slug": slug, "checked": now}
+            if res is None:
+                return name, None, entry
+            store, rate_txt = res
+            rate, pct = _rate_fields(rate_txt)
+            return name, {"store": store, "slug": slug, "rate": rate, "pct": pct, "url": P["url"].format(slug),
+                          "query": name}, entry
+        # Rakuten answers a busy moment with its generic page, which looks like "store not carried",
+        # so a store is only skipped after SLUG_MISSES_TO_SKIP misses in a row
+        return name, None, {"slug": "", "checked": now, "misses": (c.get("misses", 0) if c.get("slug") == "" else 0) + 1}
 
-    out = []
+    out, seen = [], set()
     with cf.ThreadPoolExecutor(max_workers=workers) as ex:
-        seen = set()
-        for r in ex.map(run, C.RAKUTEN_STORES):
+        for name, r, entry in ex.map(run, names or C.RAKUTEN_STORES):
+            if entry:
+                cache[name] = entry
             if r and r["slug"] not in seen:
                 seen.add(r["slug"])
                 out.append(r)
     out.sort(key=lambda r: -r["pct"])
     return out
+
+
+def rakuten_rates(cache: dict | None = None, workers: int = 6) -> list[dict]:
+    return portal_rates("rakuten", cache=cache, workers=workers)
+
+
+def befrugal_rates(cache: dict | None = None, workers: int = 6) -> list[dict]:
+    return portal_rates("befrugal", cache=cache, workers=workers)
+
+
+def compare_portals(by_portal: dict[str, list[dict]]) -> list[dict]:
+    """One row per store (keyed by the config store name) with each portal's rate and the best one."""
+    rows: dict[str, dict] = {}
+    for portal, rates in by_portal.items():
+        for r in rates:
+            row = rows.setdefault(r["query"], {"store": r["store"], "query": r["query"]})
+            row[portal] = {k: r.get(k) for k in ("rate", "pct", "url", "usual", "elevated", "max_seen")}
+            if portal == "rakuten":
+                row["store"] = r["store"]
+    for row in rows.values():
+        have = [(row[p]["pct"], p) for p in by_portal if row.get(p)]
+        best_pct, best = max(have) if have else (0.0, None)
+        row["best"] = PORTALS[best]["label"] if best and best_pct > 0 else None
+        row["best_pct"] = best_pct
+        row["elevated"] = any(row.get(p, {}).get("elevated") for p in by_portal if row.get(p))
+    return sorted(rows.values(), key=lambda r: (-r["best_pct"], r["store"].lower()))

@@ -1,6 +1,6 @@
 # Card Scout: handoff
 
-**Written:** 2026-11-18 · **Owner:** pjmerica · **Local path:** `C:\Users\pjmer\Documents\card-scout`
+**Written:** 2026-11-18 · **Updated:** 2026-12-07 (new sources: transfer bonuses, bank bonuses, BeFrugal, 9 news feeds) · **Owner:** pjmerica · **Local path:** `C:\Users\pjmer\Documents\card-scout`
 **Repo:** https://github.com/pjmerica/card-scout · **Live:** https://pjmerica.github.io/card-scout/
 
 Everything you need to keep this running, change it, or extend it.
@@ -18,8 +18,9 @@ Everything you need to keep this running, change it, or extend it.
 
 ## 1. What this is and where it came from
 
-Card Scout ranks credit card **sign-up offers**, lists **card-linked shopping offers and card/points news**, and
-tracks **Rakuten cash-back rates** for clothing and department stores. Until 2026-11-18 it was part of
+Card Scout ranks credit card **sign-up offers**, lists **card-linked shopping offers and card/points news**,
+compares **cash-back portal rates** (Rakuten and BeFrugal) for clothing and department stores, and since 2026-12-07
+lists **point transfer bonuses** and **bank account bonuses** (owner asked for "more sources for card deals and other things"). Until 2026-11-18 it was part of
 **Deal Scout** (`Documents\deal-scout`, https://github.com/pjmerica/deal-scout), which now covers only Black Friday
 product deals. The user asked for the card material to move to its own folder and repo. The sites link to each other.
 
@@ -37,7 +38,7 @@ Black Friday timing, and offers reachable with holiday spending.
 | Task | Command / place |
 |---|---|
 | Run locally | `py -X utf8 card_scout.py --open` (or `run_card_scout.bat`). Takes about 20 s |
-| Tests | `py -X utf8 tests/test_cards.py` (12 logic tests) · `node tests/smoke.js site/index.html` (renders every tab and filter against fresh data, then clicks every tab, chip and button; fails on a throw, empty output, `undefined` or `NaN`) |
+| Tests | `py -X utf8 tests/test_cards.py` (20 logic tests) · `node tests/smoke.js site/index.html` (renders every tab and filter against fresh data, then clicks every tab, chip and button; fails on a throw, empty output, `undefined` or `NaN`) |
 | Deploy | `.github/workflows/cards.yml`: on push to `main`, every 4 h (`43 */4 * * *`), or manually (`gh workflow run cards.yml`). Steps: tests → scrape → smoke test → job summary → health (always) → Pages deploy. **A failing test or smoke test blocks the deploy**, so the live site keeps its last good version |
 | Refresh from the owner's PC | Since 2026-11-27 (owner: "yeah do that"): GitHub ran the 4-hourly schedule only every 8–13 h (the data was 12 h old), so the Windows scheduled task `DealScout-Refresh` on the owner's PC also starts `cards.yml` (`gh workflow run`) when the live `cards.json` is 230+ min old and no run is queued or running. The script is Deal Scout's `tools/pc_refresh.py` (one task for both sites; log `%LOCALAPPDATA%\DealScout\pc_refresh.log`). Every 30 min while the owner is logged in and the PC is awake, until 2027-01-18. `cards.json` must keep `"generated"` as its first key (the script reads only the first 400 bytes). Remove: `Unregister-ScheduledTask -TaskName DealScout-Refresh -Confirm:$false` (that also stops Deal Scout's) |
 | Health issue | `tools/health.py` (§4c). Test the alert with `gh workflow run cards.yml -f health_test=true`; the next normal run closes the issue |
@@ -53,11 +54,12 @@ The script also reconfigures stdout itself. `py -I` (isolated) ignores `PYTHONIO
 
 | File | Role |
 |---|---|
-| `card_scout.py` | Orchestrator. Gathers offers, Rakuten and news in parallel threads, applies history, writes `site/` |
-| `cards.py` | `parse_fm()`, `parse_doc()`, `best_card_offers()` (merge + value model + score), `rakuten_rates()` |
+| `card_scout.py` | Orchestrator. Gathers offers, portal rates, transfer and bank bonuses and news in parallel threads, applies history, writes `site/` |
+| `cards.py` | `parse_fm()`, `parse_doc()`, `best_card_offers()` (merge + value model + score), `portal_rates()` (Rakuten, BeFrugal; slug cache), `compare_portals()` |
+| `bonuses.py` | `parse_fm_transfers()` / `transfer_bonuses()`, `parse_doc_bank()` / `bank_bonuses()` (§4) |
 | `news.py` | News relevance filter, category, explainable score, de-duplication |
-| `history.py` | Run-to-run memory (offers, Rakuten, news), loaded from the live site |
-| `feeds.py` | HTTP session (browser UA, honors `Retry-After` up to `max_wait`), `fetch_head` (first chunk only), RSS/Atom parser |
+| `history.py` | Run-to-run memory (offers, portal rates, bank bonuses, news, portal slug cache), loaded from the live site |
+| `feeds.py` | HTTP session (browser UA, honors `Retry-After` up to `max_wait`), `fetch_head_status` (first chunk only, with status; retries 429/5xx once), RSS/Atom parser |
 | `models.py` | `Item` dataclass for news posts |
 | `config.py` | **All the knobs**: feeds, Slickdeals queries, relevance and junk regexes, categories, hot-word weights, shopping retailers, Rakuten store list, playbook text |
 | `template.html` | The page. `card_scout.py` replaces `/*__DATA__*/null` with the JSON payload |
@@ -101,14 +103,66 @@ The script also reconfigures stdout itself. `py -I` (isolated) ignores `PYTHONIO
   −4 targeted. Then `card_scout.apply_offer_history_signals`: **+10 value up**, **+4 new offer**.
 - Business cards dominate on raw value (300K-point offers). The site shows Personal and Business separately, defaulting to Personal.
 
-### Rakuten cash back: `cards.rakuten_rates()`
+### Cash-back portals: `cards.portal_rates()` (Rakuten, BeFrugal)
+Both portals put the store's rate in the page `<title>`, so only the first chunk of each store page is read.
+Each portal has a title parser (`parse_rakuten_title`, `parse_befrugal_title`): it returns the rate, `None` for a
+store page without a rate, or `False` for the wrong page (then the next slug guess is tried).
+- **Slug cache** (`history.json` → `slugs[portal][store name]`): the resolved slug is tried first, so a normal run makes
+  one request per store and portal. A store a portal doesn't carry is skipped after **3 misses in a row**
+  (`SLUG_MISSES_TO_SKIP`) and re-tried after 7 days. A 429/5xx/network error skips the store for that run and leaves
+  its cache entry alone.
+- **Why so cautious:** Rakuten sometimes answers a busy moment with its generic home page for a real store (seen
+  2026-12-07 during testing: Gap and J.Crew Factory disappeared for one run). That looks exactly like "not carried",
+  and the loose first-word guess then finds the sister store ("jcrew" for "J.Crew Factory"). So misses need 3 runs,
+  and a match on the first-word guess is used but **never cached**.
+- `compare_portals()` merges the two by config store name into `portals[]` (each portal's rate, usual, highest, and
+  the best one). The Cash back tab shows it. `rakuten[]` stays as it was for Deal Scout (§4b).
+
+#### Rakuten
 - `rakuten.com/stores/all` is client-rendered: its HTML holds only footer links, so it **can't be used as a directory**.
   Instead, slugs are guessed from each store name in `config.RAKUTEN_STORES` (`oldnavy`, `jcrew`, `abercrombieandfitch`,
   `j-crew`, first word) and validated by the page `<title>`, which reads
   "*Store* Coupons, Promo Codes & **2% Cash Back** - November 2026 | Rakuten" (or "& No Cash Back", "Up to 15%").
 - `fetch_head` reads only until `</title>`, so pages stay cheap. About 100 of 118 stores resolve.
 - **Breaks if** Rakuten changes its title format. Symptom: `rakuten: 0`.
-- TopCashback (403) and cashbackmonitor.com (connection refused) are blocked for scripts, so Rakuten is the only portal.
+
+#### BeFrugal (added 2026-12-07)
+- Store pages `befrugal.com/store/<slug>/`, title "*Store* 9.1% Cash Back + 10 Coupons, Promo Codes & Deals". Without
+  cash back the rate is missing ("Nordstrom Rack Cash Back + 4 Coupons"); a store it doesn't carry redirects to another
+  page ("Nordstrom Deals And Specials"). About 71 of 118 stores have a rate.
+- The name check is strict (`_same_store`): the title's store must equal the configured name (ignoring words like
+  "Sportswear"), so a redirect to a sister store ("Nordstrom" for "Nordstrom Rack") is rejected.
+- Its rates are often well above Rakuten's (Dec 2026: Old Navy 9.1% vs 2%, Macy's 8% vs 6%).
+
+#### Portals checked and left out (2026-12-07)
+- **cashbackmonitor.com** (compares every portal) answers again, but its `robots.txt` blocks AI crawlers by name
+  (ClaudeBot and others) and its rate cells load by JavaScript. Left out.
+- **TopCashback** (202 bot challenge), **RetailMeNot** (Cloudflare 403), **AAdvantage eShopping** (403),
+  **MileagePlus Shopping / Capital One Shopping / Swagbucks** (rates load by JavaScript), **RebatesMe** (the rate is
+  often missing from the title, about 1.3 s per page), **Mr. Rebates / MyPoints / Upromise** (no working store URLs).
+
+### Transfer bonuses: `bonuses.parse_fm_transfers()` (added 2026-12-07)
+- URL: https://frequentmiler.com/current-point-transfer-bonuses/ (about 660 KB).
+- Tables are found by the heading before them: "Current and Upcoming Transfer Bonuses" and "Expired Transfer
+  Bonuses" (about 510 rows back to 2017). Columns: from, to, details (with a link to FM's post), start, end. Date cells
+  read "46315 10/20/26" (a hidden spreadsheet serial, then mm/dd/yy).
+- Each current bonus is compared with past bonuses for the **same from → to pair** (names are consistent in FM's
+  table): biggest ever, ties the best, past best with its date, or first time. Ended rows still in the current table are
+  dropped; running bonuses sort by end date, upcoming ones after.
+- **Breaks if** FM renames those headings or reorders columns. Health checks that the page parsed (100+ past rows),
+  not the current count, since a week with no bonus is real.
+
+### Bank bonuses: `bonuses.parse_doc_bank()` (added 2026-12-07)
+- URL: https://www.doctorofcredit.com/best-bank-account-bonuses/ (about 570 KB). Inside `<article>`, `<h2>` sections:
+  checking, savings, business, state specific, region/branch specific; "Recent Changes" stops parsing. Each `<h3>` is one
+  bonus (struck-through ones skipped), followed by a "Direct link to offer" `<p>`, a note `<p>` and a `<ul>` of facts.
+- Read from the facts: direct deposit (required / not required / unknown), soft or hard pull, credit-card funding.
+  States: every exact uppercase state code in the name. Nationwide = a checking/savings/business entry with no state
+  codes. The amount is the largest dollar figure in the name (used only for "Biggest first" and "Up from $").
+- Kept in DoC's order (DoC ranks them). About 266 entries; 3 local ones name no state (they show "see post").
+- One DoC post can cover several entries, so history keys the 2nd entry for a post as `link#2` (`history.apply_bank`).
+- Brokerage bonuses (DoC's separate page) use a different layout (`<h2>` per bonus) and were left out.
+- **Breaks if** DoC changes the heading levels. Symptom: `Doctor of Credit: Best Bank Bonuses` under 100 in health.
 
 ### Card news: `card_scout.gather_news()` + `news.py`
 - RSS: Doctor of Credit (main, cards, bank bonuses), The Points Guy, One Mile at a Time, Frequent Miler, Upgraded
@@ -119,7 +173,15 @@ The script also reconfigures stdout itself. `py -I` (isolated) ignores `PYTHONIO
 - **Category:** the first match in `CARD_CATEGORIES`, in order. *Points, Awards & Transfers is checked first* so "[Award Alert] stays
   from 150K points" isn't read as a sign-up bonus. Award posts are also excluded from the bonus-value read (`AWARD_RE`).
 - **Score:** see the docstring in `news.py`. Clothing and department stores in `SHOPPING_RETAILERS` add +10.
-- US Credit Card Guide was dropped because its titles are in Chinese.
+- Added 2026-12-07: Doctor of Credit's Amex Offers, Chase Offers and Shopping Portals tag feeds (they keep those posts
+  longer than the main feed), Miles to Memories, US Credit Card Guide (the English feed, `/en/feed/`; the default feed is in
+  Chinese, which is why it was dropped before), AwardWallet, Danny the Deal Guru, 10xTravel, Hustler Money Blog.
+  Checked and left out: Bank Deal Guy (same posts as Hustler Money Blog), CardRatings and Points with a Crew (mostly
+  evergreen reviews / travel), LoyaltyLobby (robots.txt opts out of AI tools), Forbes Advisor (403), CNBC Select and
+  Bankrate (no feed).
+- **One site counts once** (`news.publishers`): "Doctor of Credit (Cards)" and "Doctor of Credit (Amex Offers)" are one
+  site, and two Slickdeals searches returning one thread are one site, for the "Found on N sites" bonus. Before
+  2026-12-07 the DoC main + category feeds counted twice.
 - **Reddit:** anonymous `.json`/`.rss` requests return 403 or 429 since 2025, so it only works with OAuth app keys.
 
 ---
@@ -128,7 +190,8 @@ The script also reconfigures stdout itself. `py -I` (isolated) ignores `PYTHONIO
 
 Since 2026-11-18, every Deal Scout build fetches `https://pjmerica.github.io/card-scout/cards.json` for its stack-hint badges
 (`deal-scout/stacks.py`). Keep these fields stable, or update `stacks.py` in the same change:
-- `rakuten[]`: `store`, `rate`, `pct`, `url`, `elevated`
+- `rakuten[]`: `store`, `rate`, `pct`, `url`, `elevated` (unchanged on 2026-12-07; each entry also has `query`, the
+  config store name. BeFrugal is in the separate `befrugal[]` and `portals[]` lists, which Deal Scout doesn't read)
 - `news[]`: `title`, `link`, `card_category` ("Shopping & Card-Linked Offers"), `retailers`, `age_days`, `warnings`
 
 If Card Scout is down, Deal Scout just shows no badges and notes it in its health check.
@@ -136,7 +199,8 @@ If Card Scout is down, Deal Scout just shows no badges and notes it in its healt
 ## 4c. Breakage alerts
 
 `tools/health.py` runs as the last CI step, even when earlier steps fail. It keeps one GitHub issue, **"Site health: needs
-attention"**: opened when a source falls below its floor (Frequent Miler 150+, Doctor of Credit 40+, Rakuten 70+, news 50+,
+attention"**: opened when a source falls below its floor (Frequent Miler 150+, Doctor of Credit 40+, Rakuten 70+,
+BeFrugal 40+, DoC bank bonuses 100+, the transfer-bonus page parsed, news 50+,
 80%+ of sources online, Reddit excluded) or a test fails. It updates when the problem list changes and closes itself when the
 next build passes. No open issue means nothing to do. The workflow needs `permissions: issues: write`.
 
@@ -145,9 +209,14 @@ next build passes. No open issue means nothing to do. The workflow needs `permis
   Locally it reads `site/history.json`. Override with the `HISTORY_URL` env var. Nothing is committed.
 - `offers`: per card name, a series of values. **Value up** = at least 10% *and* at least $50 above the best value seen before.
   **New offer** = a card name first seen after the baseline run.
-- `rakuten`: per slug, a rate series. **Elevated** = above the median of the series. **Highest seen** = its max.
-- `news`: first-seen per link (Slickdeals thread id when present). **NEW** = appeared in this run or the previous one.
+- `rakuten`, `befrugal`: per slug, a rate series. **Elevated** = above the median of the series. **Highest seen** = its max.
+  The page shows "usual" / "high" only when they differ from the current rate.
+- `news`: first-seen per link (Slickdeals thread id when present). **NEW** = appeared in this run or the previous one
+  *and* published within the last 1.5 days (`FRESH_DAYS`), so a newly added feed's older posts aren't NEW.
   The baseline run never marks anything new.
+- `bank`: per DoC post link (`link#2` for a post's 2nd entry), the amounts seen. **New** = first seen after the bank
+  baseline (the first run that tracked bank bonuses, 2026-12-07); **Up from $X** = above the highest amount seen.
+- `slugs`: the portal store-page cache (§4, cash-back portals).
 - If the live site is down or the file is missing, the run starts a fresh history (`runs_tracked` resets to 0).
   Signals return after two runs.
 - Card names are the keys, so if FM renames a card, it shows up as a "new offer" once.
@@ -156,8 +225,11 @@ next build passes. No open issue means nothing to do. The workflow needs `permis
 
 ## 6. How to change common things
 - **Add a news feed:** append to `config.FEEDS` (`name`, `boost`, `url`). It appears in the Sources table automatically.
-- **Add a Rakuten store:** append its display name to `config.RAKUTEN_STORES`. If the slug guess fails, it's silently skipped:
-  check `https://www.rakuten.com/shop/<slug>` by hand and extend `slugs()` in `cards.rakuten_rates` if needed.
+- **Add a store (both portals):** append its display name to `config.RAKUTEN_STORES`. If the slug guess fails, it's silently
+  skipped: check `https://www.rakuten.com/shop/<slug>` / `https://www.befrugal.com/store/<slug>/` by hand and extend
+  `cards._slugs` if needed. A wrong cached slug clears itself: when its page stops matching, the guesses run again.
+- **Add a portal:** an entry in `cards.PORTALS` (label, store URL pattern, title parser), a `gather_portal` call in
+  `card_scout.main`, a column in `renderCashback`, and a floor in `tools/health.py`.
 - **Re-weight ranking:** offers are in `cards.best_card_offers` (the block that builds `score`); news is `config.CARD_HOT_TERMS`,
   `SHOPPING_RETAILER_BONUS`, `NEWS_HALF_LIFE_DAYS`; history bumps are in `card_scout.apply_offer_history_signals`.
 - **Point valuations:** `cards.POINT_VALUES` (only used when FM has no estimate), and `config.POINT_VALUE_CENTS` for news titles.
@@ -188,5 +260,7 @@ next build passes. No open issue means nothing to do. The workflow needs `permis
 - **Option C:** CardPointers (third-party app) auto-adds and lists offers.
 - **The output must stay private**: a local file or private page, gitignored, never the public Pages site.
 
-Other ideas: TopCashback, Capital One Shopping or airline portal rates if a scrapable source appears; per-card benefit
+Other ideas: TopCashback, Capital One Shopping or airline portal rates if a scrapable source appears (checked again
+2026-12-07, still not, §4); rotating 5% categories (Discover's calendar loads by JavaScript; Hustler Money Blog's posts
+reach the news tab); brokerage bonuses (§4); per-card benefit
 lookups (purchase/return protection windows); alerts (GitHub issue or email) when a tracked offer goes "Value up".

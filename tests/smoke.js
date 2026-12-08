@@ -41,9 +41,12 @@ const harness = `
     if (bad >= 0) throw new Error('undefined/NaN in ' + label + ': ' + h.slice(Math.max(0, bad - 120), bad + 40));
     return h;
   };
-  const reset = (tab) => Object.assign(state, {tab, q:'', cardType:'personal', limit:50, cats:new Set(), newOnly:false, noFee:false, reachable:false});
+  const reset = (tab) => Object.assign(state, {tab, q:'', cardType:'personal', limit:50, cats:new Set(), newOnly:false, noFee:false, reachable:false,
+                                               bankSec:'all', st:'', noDD:false, bankSort:'doc'});
+  const firstProg = (DATA.transfers || [])[0];
   const variants = [{}, {cardType:'business'}, {noFee:true}, {reachable:true}, {q:'chase'}, {newOnly:true},
-                    {cats:new Set(['Shopping & Card-Linked Offers'])}];
+                    {cats:new Set(['Shopping & Card-Linked Offers'])}, {cats:new Set([firstProg ? firstProg.from : 'x'])},
+                    {bankSec:'state'}, {bankSec:'business', noDD:true}, {st:'MI'}, {st:'CA', bankSort:'amount'}, {limit:1000}];
   for (const t of TABS) for (const v of variants) { reset(t.id); Object.assign(state, v); render(); out[t.id] = check(t.id + ' ' + JSON.stringify(v)).length; }
 
   let clicks = 0;
@@ -54,7 +57,8 @@ const harness = `
     click(tb, 'tab ' + tb.dataset.tab);
     const before = __lastLists.length; render();
     for (const l of __lastLists.slice(before).map(x => x.slice())) for (const b of l) { click(b, tb.dataset.tab + ' ' + JSON.stringify(b.dataset)); reset(tb.dataset.tab); render(); }
-    for (const id of ['noFee', 'reach', 'newBtn', 'more']) { const e = __el(id); click(e, tb.dataset.tab + ' #' + id); e.onclick = null; }
+    for (const id of ['noFee', 'reach', 'newBtn', 'noDD', 'bankSort', 'more']) { const e = __el(id); click(e, tb.dataset.tab + ' #' + id); e.onclick = null; }
+    const sel = __el('stSel'); if (typeof sel.onchange === 'function') { sel.onchange({target:{value:'NY'}}); clicks++; check(tb.dataset.tab + ' state select'); sel.onchange = null; }
     const q = __el('q'); if (typeof q.oninput === 'function') { q.oninput({target:{value:'amex', selectionStart:4}}); clicks++; check(tb.dataset.tab + ' search'); q.oninput = null; }
     reset(tb.dataset.tab);
   }

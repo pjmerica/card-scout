@@ -6,6 +6,7 @@ Score = 8 + source boost
       + "hot" words (elevated / all-time high, card-linked offers, portals, 5% categories, protections...)
       + SHOPPING_RETAILER_BONUS if a clothing/department store is named
       + engagement (blog comment count, Slickdeals votes, log-scaled)
+      + 4 per extra site that has the same post (feeds from one site count once), up to 12
       - 30 if the title says dead/expired;  - 6 if it fits no category ("Card & Points News")
       then x freshness decay (halves every NEWS_HALF_LIFE_DAYS)
 """
@@ -77,9 +78,10 @@ def score(it: Item) -> None:
         it.card_category = "Card & Points News"
         s -= 6
     it.is_bf = bool(BF_RE.search(text))
-    if len(it.sources) > 1:
-        s += min(12, 4 * (len(it.sources) - 1))
-        it.reasons.append(f"Found on {len(it.sources)} sources")
+    pubs = publishers(it.sources)
+    if len(pubs) > 1:
+        s += min(12, 4 * (len(pubs) - 1))
+        it.reasons.append(f"Found on {len(pubs)} sites")
     seen, rr = set(), []
     for r in it.reasons:
         if r.lower() not in seen:
@@ -87,6 +89,12 @@ def score(it: Item) -> None:
             rr.append(r)
     it.reasons = rr
     it.score = round(s * decay(it.age_days, C.NEWS_HALF_LIFE_DAYS), 1)
+
+
+def publishers(sources: list[str]) -> list[str]:
+    """Distinct sites behind a post's feeds: "Doctor of Credit (Cards)" and "Doctor of Credit (Amex Offers)" are one
+    site, as are two Slickdeals searches that return the same thread, so they don't earn the multi-source bonus."""
+    return list(dict.fromkeys(re.split(r" \(|: ", s)[0] for s in sources))
 
 
 def _title_key(t: str) -> str:

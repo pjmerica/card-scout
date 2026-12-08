@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Card Scout</title>
-<meta name="description" content="The best credit card sign-up offers ranked by first-year value, card-linked shopping offers, card news and Rakuten cash-back rates. Updated every 4 hours.">
+<meta name="description" content="The best credit card sign-up offers ranked by first-year value, card-linked shopping offers, card news, cash-back portal rates, point transfer bonuses and bank account bonuses. Updated every 4 hours.">
 <style>
 :root{
   --bg:#f5f6f8;--surface:#fff;--surface-2:#eef0f3;--text:#16181d;--muted:#626873;--line:#dfe2e8;
@@ -80,11 +80,13 @@ td small{color:var(--muted)}
 .play p,.method p{margin:0;color:var(--muted);font-size:14px}
 .play .n{display:inline-flex;width:24px;height:24px;border-radius:50%;background:var(--accent-soft);color:var(--accent);align-items:center;justify-content:center;font-size:12px;font-weight:700;margin-right:8px}
 .ok{color:var(--good)}.bad{color:var(--warn)}
+.controls select{padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--text);font-size:14px}
+td.best{background:var(--good-soft)}td.best b{color:var(--good)}
 footer{color:var(--muted);font-size:13px;padding:14px 0 40px;border-top:1px solid var(--line)}
 footer a{color:var(--accent)}
 @media (max-width:560px){
   header{padding-top:16px}.top{flex-wrap:nowrap;gap:10px}.theme-btn{flex:none;padding:4px 8px;font-size:12px}
-  .sub{font-size:13.5px}.stats{grid-template-columns:repeat(3,1fr);gap:6px;margin:10px 0 4px}
+  .sub{font-size:13.5px}.stats{grid-template-columns:repeat(4,1fr);gap:6px;margin:10px 0 4px}
   .stat{padding:7px 9px;border-radius:10px}.stat b{font-size:16px}.stat small{font-size:11px;line-height:1.2;display:block}
   h1{font-size:23px}.grid{grid-template-columns:1fr}}
 </style>
@@ -95,7 +97,7 @@ footer a{color:var(--accent)}
     <div class="top">
       <div>
         <h1>Card <span>Scout</span></h1>
-        <p class="sub">The best credit card sign-up offers, ranked by estimated first-year value. Also card-linked shopping offers, card and points news, and Rakuten cash-back rates for clothing and department stores. Looking for the deals themselves? See <a id="dsLink" href="#">Deal Scout</a>. <span id="updated"></span></p>
+        <p class="sub">The best credit card sign-up offers, ranked by estimated first-year value. Also card-linked shopping offers, card and points news, Rakuten and BeFrugal cash back at clothing and department stores, point transfer bonuses, and bank account bonuses. Looking for the deals themselves? See <a id="dsLink" href="#">Deal Scout</a>. <span id="updated"></span></p>
       </div>
       <button class="theme-btn" id="themeBtn" aria-label="Toggle theme">◐ Theme</button>
     </div>
@@ -118,9 +120,13 @@ const DATA = /*__DATA__*/null;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtAge=d=>d<1/24?'just now':d<1?Math.round(d*24)+'h ago':Math.round(d)+'d ago';
 const TABS=[{id:'offers',label:'💳 Sign-up offers'},{id:'news',label:'📰 Card news & offers'},{id:'cashback',label:'💸 Cash back'},
+  {id:'transfers',label:'🔁 Transfer bonuses'},{id:'bank',label:'🏦 Bank bonuses'},
   {id:'playbook',label:'📋 Playbook'},{id:'how',label:'⚙️ How it works'}];
+const BANK_SECS=[['all','All'],['checking','Checking'],['savings','Savings'],['business','Business'],['state','State & local']];
 const NEWS_CATS=['Shopping & Card-Linked Offers','Sign-up Bonuses','Bank & Brokerage Bonuses','Points, Awards & Transfers','Card & Points News'];
-let state={tab:'offers',q:'',cardType:'personal',limit:50,cats:new Set(),newOnly:false,noFee:false,reachable:false};
+let state={tab:'offers',q:'',cardType:'personal',limit:50,cats:new Set(),newOnly:false,noFee:false,reachable:false,
+  bankSec:'all',st:'',noDD:false,bankSort:'doc'};
+try{const s=localStorage.getItem('cs-state'); if(s) state.st=s;}catch(e){}
 try{const t=localStorage.getItem('cs-tab'); if(TABS.some(x=>x.id===t)) state.tab=t;}catch(e){}
 const matchQ=t=>!state.q.trim()||t.toLowerCase().includes(state.q.trim().toLowerCase());
 
@@ -129,7 +135,8 @@ function header(){
   document.getElementById('updated').textContent='Updated '+new Date(DATA.generated).toLocaleString([], {dateStyle:'medium',timeStyle:'short'})+'.';
   const c=DATA.counts;
   document.getElementById('stats').innerHTML=[[c.personal,'personal card offers'],[c.business,'business card offers'],
-    [c.value_up,'offers up in value'],[c.news,'news & offers'],[c.rakuten,'cash-back rates'],[`${c.sources_ok}/${c.sources_total}`,'sources online']]
+    [c.value_up,'offers up in value'],[c.news,'news & offers'],[c.portal_stores??c.rakuten,'stores with cash back'],
+    [c.transfers,'transfer bonuses'],[c.bank,'bank bonuses'],[`${c.sources_ok}/${c.sources_total}`,'sources online']]
     .map(([v,l])=>`<div class="stat"><b>${v??0}</b><small>${l}</small></div>`).join('');
 }
 function renderTabs(){
@@ -189,7 +196,7 @@ function renderNews(main){
   main.innerHTML=`<div class="controls"><input type="search" id="q" placeholder="Search news, issuers, stores…" value="${esc(state.q)}">
       <div class="seg"><button id="newBtn" aria-pressed="${state.newOnly}">New since last check</button></div></div>
     <div class="chips">${NEWS_CATS.map(c=>`<button class="chip ${state.cats.has(c)?'on':''}" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div>
-    <p class="section-note">From Doctor of Credit, The Points Guy, One Mile at a Time, Frequent Miler, Upgraded Points and more, plus Slickdeals card-offer searches. Card-linked offers and portal deals at clothing and department stores rank higher. Showing ${Math.min(list.length,state.limit)} of ${list.length}.</p>
+    <p class="section-note">From Doctor of Credit, The Points Guy, One Mile at a Time, Frequent Miler, Miles to Memories, US Credit Card Guide and more, plus Slickdeals card-offer searches. Card-linked offers and portal deals at clothing and department stores rank higher. Showing ${Math.min(list.length,state.limit)} of ${list.length}.</p>
     ${list.length?`<div class="grid">${list.slice(0,state.limit).map(newsHTML).join('')}</div>`:'<div class="empty">Nothing matches.</div>'}
     ${list.length>state.limit?`<button class="more" id="more">Show more (${list.length-state.limit} left)</button>`:''}`;
   main.querySelectorAll('.chip').forEach(c=>c.onclick=()=>{state.cats.has(c.dataset.v)?state.cats.delete(c.dataset.v):state.cats.add(c.dataset.v);render();});
@@ -199,13 +206,72 @@ function renderNews(main){
 }
 
 function renderCashback(main){
-  const list=DATA.rakuten.filter(r=>matchQ(r.store));
+  const rows=(DATA.portals&&DATA.portals.length?DATA.portals:DATA.rakuten.map(r=>({store:r.store,rakuten:r,best:'Rakuten',best_pct:r.pct,elevated:r.elevated})))
+    .filter(r=>matchQ(r.store));
+  // "usual" / "high" only when they add something (a portal's first runs have usual = now = high)
+  const hist=x=>[x.usual!=null&&x.usual!==x.pct?`usual ${x.usual}%`:'',x.max_seen!=null&&x.max_seen>Math.max(x.pct,x.usual??0)?`high ${x.max_seen}%`:''].filter(Boolean).join(' · ');
+  const cell=(r,p)=>{const x=r[p]; if(!x) return '<td class="n"><small>not listed</small></td>';
+    const best=r.best&&r.best.toLowerCase()===p&&x.pct>0;
+    return `<td class="n${best?' best':''}"><a href="${esc(x.url)}" target="_blank" rel="noopener"><b>${esc(x.rate)}</b></a>${x.elevated?' <span class="b good">Elevated</span>':''}
+      ${hist(x)?`<br><small>${hist(x)}</small>`:''}</td>`;};
   main.innerHTML=`<div class="controls"><input type="search" id="q" placeholder="Search stores…" value="${esc(state.q)}"></div>
-    <p class="section-note">Current Rakuten cash back at clothing and department stores, read live from Rakuten. <b>Elevated</b> means above that store's usual rate in Card Scout's history. Stack it with a card-linked offer and your best card (see the Playbook).</p>
-    <div class="tblwrap"><table><thead><tr><th>Store</th><th class="n">Cash back now</th><th class="n">Usual</th><th class="n">Highest seen</th></tr></thead><tbody>
-    ${list.map(r=>`<tr><td><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.store)}</a>${r.elevated?' <span class="b good">Elevated</span>':''}${r.pct>=8?' <span class="b acc">Strong</span>':''}</td>
-      <td class="n"><b>${esc(r.rate)}</b></td><td class="n">${r.usual!=null?r.usual+'%':''}</td><td class="n">${r.max_seen!=null?r.max_seen+'%':''}</td></tr>`).join('')||'<tr><td colspan="4" class="empty">No stores match.</td></tr>'}
+    <p class="section-note">Cash back at clothing and department stores from two portals, read live: <b>Rakuten</b> and <b>BeFrugal</b>. The higher rate is shaded. <b>Elevated</b> means above that store's usual rate in Card Scout's history. Rakuten can pay in Amex Membership Rewards points instead of cash if you link an eligible Amex card. Click through the portal, then pay with your best card and add any card-linked offer (see the Playbook). TopCashback and Capital One Shopping can't be read by a script, so check them by hand for big purchases.</p>
+    <div class="tblwrap"><table><thead><tr><th>Store</th><th class="n">Rakuten</th><th class="n">BeFrugal</th><th class="n">Best</th></tr></thead><tbody>
+    ${rows.map(r=>`<tr><td>${esc(r.store)}${r.best_pct>=8?' <span class="b acc">Strong</span>':''}</td>${cell(r,'rakuten')}${cell(r,'befrugal')}
+      <td class="n">${r.best?`<b>${r.best_pct}%</b><br><small>${esc(r.best)}</small>`:'<small>none</small>'}</td></tr>`).join('')||'<tr><td colspan="4" class="empty">No stores match.</td></tr>'}
     </tbody></table></div>`;
+  bindSearch();
+}
+const fmtDate=d=>d?new Date(d+'T12:00:00').toLocaleDateString([], {month:'short',day:'numeric'}):'';
+function renderTransfers(main){
+  const all=DATA.transfers||[];
+  const progs=[...new Set(all.map(t=>t.from))].sort();
+  let list=all.filter(t=>matchQ(t.from+' '+t.to+' '+t.details));
+  if(state.cats.size) list=list.filter(t=>state.cats.has(t.from));
+  const left=t=>t.upcoming?`<span class="b warn">Starts ${esc(fmtDate(t.start))}</span>`:t.days_left==null?'':t.days_left===0?'<span class="b warn">Ends today</span>':t.days_left<=3?`<span class="b warn">${t.days_left} day${t.days_left>1?'s':''} left</span>`:`<small>${t.days_left} days left</small>`;
+  main.innerHTML=`<div class="controls"><input type="search" id="q" placeholder="Search programs or airlines…" value="${esc(state.q)}"></div>
+    ${progs.length>1?`<div class="chips">${progs.map(p=>`<button class="chip ${state.cats.has(p)?'on':''}" data-v="${esc(p)}">${esc(p)}</button>`).join('')}</div>`:''}
+    <p class="section-note">Current and upcoming bonuses for moving bank points (Amex, Chase, Citi, Capital One, Bilt…) to airline and hotel programs, from Frequent Miler. Each one is compared with every past bonus for the same pair that Frequent Miler has recorded since 2017. Only transfer when you have a specific award booked or ready to book: points can't be moved back.</p>
+    <div class="tblwrap"><table><thead><tr><th>From → to</th><th class="n">Bonus</th><th>Dates</th><th>Compared with past bonuses</th></tr></thead><tbody>
+    ${list.map(t=>`<tr><td><a href="${esc(t.link)}" target="_blank" rel="noopener"><b>${esc(t.from)}</b> → ${esc(t.to)}</a><br>
+        ${t.record?'<span class="b good">Biggest ever</span> ':''}${t.first_time?'<span class="b new">First time</span> ':''}${!t.record&&t.past_best!=null&&t.pct===t.past_best?'<span class="b acc">Ties best</span> ':''}${t.up_to?'<span class="b">Up to</span>':''}</td>
+      <td class="n"><b>${t.pct!=null?(t.up_to?'up to ':'')+t.pct+'%':esc(t.details)}</b></td>
+      <td>${esc(fmtDate(t.start))} – ${esc(fmtDate(t.end))}<br>${left(t)}</td>
+      <td><small>${esc((t.reasons||[]).join(' · '))}</small></td></tr>`).join('')||'<tr><td colspan="4" class="empty">No transfer bonuses right now.</td></tr>'}
+    </tbody></table></div>`;
+  main.querySelectorAll('.chip').forEach(c=>c.onclick=()=>{state.cats.has(c.dataset.v)?state.cats.delete(c.dataset.v):state.cats.add(c.dataset.v);render();});
+  bindSearch();
+}
+function renderBank(main){
+  const all=DATA.bank||[];
+  const states=[...new Set(all.flatMap(b=>b.states||[]))].sort();
+  let list=all.filter(b=>matchQ(b.name+' '+b.note));
+  if(state.bankSec!=='all') list=list.filter(b=>state.bankSec==='state'?(b.section==='state'||b.section==='local'):b.section===state.bankSec);
+  if(state.st) list=list.filter(b=>b.nationwide||(b.states||[]).includes(state.st));
+  if(state.noDD) list=list.filter(b=>b.dd_required===false);
+  if(state.bankSort==='amount') list=[...list].sort((a,b)=>(b.amount||0)-(a.amount||0));
+  const dd=b=>b.dd_required===false?'<span class="ok">Not required</span>':b.dd?(b.dd.length>90?`<span title="${esc(b.dd)}">${esc(b.dd.slice(0,88))}…</span>`:esc(b.dd)):'<small>see post</small>';
+  const where=b=>b.nationwide?'Nationwide':(b.states||[]).length?esc(b.states.join(', ')):'<small>see post</small>';
+  const SEC={checking:'Checking',savings:'Savings',business:'Business',state:'State',local:'Local / branch'};
+  main.innerHTML=`<div class="controls"><input type="search" id="q" placeholder="Search banks…" value="${esc(state.q)}">
+      <div class="seg" role="group" aria-label="Account type">${BANK_SECS.map(([v,l])=>`<button data-v="${v}" aria-pressed="${state.bankSec===v}">${l}</button>`).join('')}</div>
+      <select id="stSel" aria-label="Your state"><option value="">Any state</option>${states.map(x=>`<option value="${x}"${state.st===x?' selected':''}>${x} + nationwide</option>`).join('')}</select>
+      <div class="seg"><button id="noDD" aria-pressed="${state.noDD}">No direct deposit</button></div>
+      <div class="seg"><button id="bankSort" aria-pressed="${state.bankSort==='amount'}">Biggest first</button></div></div>
+    <p class="section-note">Bank account sign-up bonuses from Doctor of Credit's best-bonuses page, in its order (best first) unless you sort by size. The biggest amounts often need a large deposit held for months: open the post for the full terms. Most banks check ChexSystems rather than your credit report (a "soft pull"). Bonuses count as interest income for taxes. Showing ${Math.min(list.length,state.limit)} of ${list.length}.</p>
+    <div class="tblwrap"><table><thead><tr><th>#</th><th>Bonus</th><th>Direct deposit</th><th>Credit check</th><th>Where</th></tr></thead><tbody>
+    ${list.slice(0,state.limit).map((b,n)=>`<tr><td class="n">${n+1}</td>
+      <td><a href="${esc(b.link)}" target="_blank" rel="noopener"><b>${esc(b.name)}</b></a>${b.offer_link?` · <a href="${esc(b.offer_link)}" target="_blank" rel="noopener nofollow"><small>bank's page</small></a>`:''}<br>
+        ${b.is_new?'<span class="b new">New</span> ':''}${b.amount_up?`<span class="b good">Up from $${(b.prev_amount||0).toLocaleString()}</span> `:''}<span class="b">${esc(SEC[b.section]||b.section)}</span>
+        ${b.note?`<br><small>${esc(b.note.slice(0,200))}${b.note.length>200?'…':''}</small>`:''}</td>
+      <td>${dd(b)}</td><td>${b.pull?esc(b.pull)+' pull':'<small>'+esc(b.pull_text||'unknown')+'</small>'}${b.funding?`<br><small>${esc(b.funding)}</small>`:''}</td><td>${where(b)}</td></tr>`).join('')||'<tr><td colspan="5" class="empty">No bonuses match.</td></tr>'}
+    </tbody></table></div>
+    ${list.length>state.limit?`<button class="more" id="more">Show more (${list.length-state.limit} left)</button>`:''}`;
+  main.querySelectorAll('.seg button[data-v]').forEach(b=>b.onclick=()=>{state.bankSec=b.dataset.v;state.limit=50;render();});
+  document.getElementById('stSel').onchange=e=>{state.st=e.target.value;state.limit=50;try{localStorage.setItem('cs-state',state.st)}catch(x){} render();};
+  document.getElementById('noDD').onclick=()=>{state.noDD=!state.noDD;render();};
+  document.getElementById('bankSort').onclick=()=>{state.bankSort=state.bankSort==='amount'?'doc':'amount';render();};
+  const m=document.getElementById('more'); if(m) m.onclick=()=>{state.limit+=50;render();};
   bindSearch();
 }
 function renderPlaybook(main){
@@ -216,8 +282,10 @@ function renderHow(main){
     ['Sign-up offer value','Frequent Miler\'s first-year value estimate where available: bonus at their point valuations, plus credits at a realistic value, minus the fee. Otherwise: points × a conservative cents-per-point by currency, plus cash, minus a first-year fee that isn\'t waived.'],
     ['Offer score','Value ÷ 40 (capped at 70), +15 if on Doctor of Credit\'s best-offers list, +10 elevated, +10 if the value is above the best Card Scout has seen before, +4 new offer, +6 shopping perk (Lululemon or Saks credits, purchase protection…), +6 if the minimum spend is $4k or less, −10 if it\'s $15k or more, −4 targeted.'],
     ['News score','A bonus value read from the title (points × 1.2¢ or cash; award redemptions excluded), "hot" words (elevated, card-linked offers, portals, 5% categories, protections), a clothing or department store named, comments and votes, and multiple sources. A dead or expired post scores −30. Scores halve every 10 days.'],
-    ['Cash back','Rakuten store pages are found from the store name and checked against the page title. Rates are tracked between runs: "Elevated" means above that store\'s usual (median) rate.'],
-    ['Memory','Each run reads the previous run\'s history.json from this site. That gives value-up and new offers, elevated rates, and NEW news.'],
+    ['Cash back','Rakuten and BeFrugal store pages are found from the store name and checked against the page title, which carries the rate. Rates are tracked between runs: "Elevated" means above that store\'s usual (median) rate.'],
+    ['Transfer bonuses','Frequent Miler\'s table of current and upcoming transfer bonuses. Each is compared with Frequent Miler\'s record of past bonuses for the same pair (since 2017): biggest ever, ties the best, or first time.'],
+    ['Bank bonuses','Doctor of Credit\'s best bank account bonuses, in its order. Direct deposit, credit check, card funding and states are read from each entry. "New" means it appeared since the previous check; "Up" means the amount is above the highest Card Scout has seen for it.'],
+    ['Memory','Each run reads the previous run\'s history.json from this site. That gives value-up and new offers, elevated rates, new bank bonuses and NEW news.'],
   ];
   const s=[...DATA.sources].sort((a,b)=>b.ok-a.ok||b.count-a.count);
   main.innerHTML=`<h2>How the ranking works</h2><div class="method">${M.map(([t,p])=>`<div><h3>${esc(t)}</h3><p>${esc(p)}</p></div>`).join('')}</div>
@@ -228,7 +296,7 @@ function renderHow(main){
 }
 function render(){
   const main=document.getElementById('main');
-  ({offers:renderOffers,news:renderNews,cashback:renderCashback,playbook:renderPlaybook,how:renderHow}[state.tab])(main);
+  ({offers:renderOffers,news:renderNews,cashback:renderCashback,transfers:renderTransfers,bank:renderBank,playbook:renderPlaybook,how:renderHow}[state.tab])(main);
 }
 if(!DATA){document.getElementById('main').innerHTML='<div class="empty">No data yet. Run card_scout.py.</div>';}
 else {header(); renderTabs(); render();}
