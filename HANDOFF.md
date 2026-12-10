@@ -116,7 +116,7 @@ store page without a rate, or `False` for the wrong page (then the next slug gue
   and the loose first-word guess then finds the sister store ("jcrew" for "J.Crew Factory"). So misses need 3 runs,
   and a match on the first-word guess is used but **never cached**.
 - `compare_portals()` merges the two by config store name into `portals[]` (each portal's rate, usual, highest, and
-  the best one). The Cash back tab shows it. `rakuten[]` stays as it was for Deal Scout (§4b).
+  the best one). The Cash back tab shows it, and Deal Scout's badges read it (§4b). `rakuten[]` stays as it was.
 
 #### Rakuten
 - `rakuten.com/stores/all` is client-rendered: its HTML holds only footer links, so it **can't be used as a directory**.
@@ -190,8 +190,10 @@ store page without a rate, or `False` for the wrong page (then the next slug gue
 
 Since 2026-11-18, every Deal Scout build fetches `https://pjmerica.github.io/card-scout/cards.json` for its stack-hint badges
 (`deal-scout/stacks.py`). Keep these fields stable, or update `stacks.py` in the same change:
-- `rakuten[]`: `store`, `rate`, `pct`, `url`, `elevated` (unchanged on 2026-12-07; each entry also has `query`, the
-  config store name. BeFrugal is in the separate `befrugal[]` and `portals[]` lists, which Deal Scout doesn't read)
+- `portals[]` (read since 2026-12-09): `store`, plus `rakuten` / `befrugal`, each with `rate`, `pct`, `url`,
+  `elevated`. Deal Scout's 💸 badge shows the best portal rate. A new portal needs a line in Deal Scout's
+  `stacks.PORTALS` before it shows there.
+- `rakuten[]`: `store`, `rate`, `pct`, `url`, `elevated`. Deal Scout's fallback if `portals` is missing; keep it.
 - `news[]`: `title`, `link`, `card_category` ("Shopping & Card-Linked Offers"), `retailers`, `age_days`, `warnings`
 
 If Card Scout is down, Deal Scout just shows no badges and notes it in its health check.
