@@ -224,6 +224,35 @@ def test_portal_cache_survives_throttling_and_loose_guesses():
         cards.fetch_head_status = orig
 
 
+def test_title_tag_with_attributes():
+    # 2026-12-16: Rakuten switched to <title data-next-head=""> and the live site showed no Rakuten rates
+    assert cards._title('<head><title data-next-head="">Gap Coupons, Promo Codes &amp; 2% Cash Back | Rakuten</title>') \
+        == "Gap Coupons, Promo Codes & 2% Cash Back | Rakuten"
+    assert cards._title("<title>Plain</title>") == "Plain" and cards._title("<titles>x</titles>") == ""
+
+
+def test_portal_layout_change_does_not_mark_stores_as_gone():
+    orig = cards.fetch_head_status
+    names = [f"Store{chr(97 + i)}{chr(97 + i)}" for i in range(12)]
+    good = {n: {"slug": n.lower(), "checked": "x"} for n in names}
+    try:
+        cards.fetch_head_status = lambda url, *a, **k: (200, "<title>something else entirely</title>")
+        cache = {k: dict(v) for k, v in good.items()}
+        assert cards.portal_rates("rakuten", names, cache=cache, workers=1) == []
+        assert cache == good, "every known page failing at once is the portal's change, not 12 stores leaving"
+        cache = {n: {"slug": "", "checked": "x", "misses": 2} for n in names}
+        cards.portal_rates("rakuten", names, cache=cache, workers=1)
+        assert all(v["misses"] == 2 for v in cache.values()), "nothing found at all: misses aren't counted"
+        # one store really leaving is still recorded
+        cards.fetch_head_status = lambda url, *a, **k: (200, "<title>Rakuten: Shop. Get Cash Back. Repeat.</title>") \
+            if "storeaa" in url else (200, f"<title>{url.rsplit('/', 1)[1].title()} Coupons & 2% Cash Back</title>")
+        cache = {k: dict(v) for k, v in good.items()}
+        r = cards.portal_rates("rakuten", names, cache=cache, workers=1)
+        assert len(r) == 11 and cache["Storeaa"]["slug"] == "" and cache["Storebb"]["slug"] == "storebb"
+    finally:
+        cards.fetch_head_status = orig
+
+
 def test_compare_portals_picks_best():
     rk = [{"store": "Old Navy", "query": "Old Navy", "slug": "oldnavy", "rate": "2%", "pct": 2.0, "url": "r", "elevated": True}]
     bf = [{"store": "Old Navy", "query": "Old Navy", "slug": "oldnavy", "rate": "9.1%", "pct": 9.1, "url": "b"},

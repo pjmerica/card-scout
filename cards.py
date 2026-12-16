@@ -255,7 +255,8 @@ def _slugs(name: str) -> list[str]:
 
 
 def _title(head: str | None) -> str:
-    t = re.search(r"<title>(.*?)</title>", head or "", re.S)
+    # attributes allowed: on 2026-12-16 Rakuten switched to <title data-next-head=""> and every rate vanished
+    t = re.search(r"<title\b[^>]*>(.*?)</title>", head or "", re.S | re.I)
     return re.sub(r"\s+", " ", html.unescape(t.group(1))).strip() if t else ""
 
 
@@ -339,8 +340,17 @@ def portal_rates(portal: str, names: list[str] | None = None, cache: dict | None
 
     out, seen = [], set()
     with cf.ThreadPoolExecutor(max_workers=workers) as ex:
-        for name, r, entry in ex.map(run, names or C.RAKUTEN_STORES):
-            if entry:
+        results = list(ex.map(run, names or C.RAKUTEN_STORES))
+        # When most stores with a known page stop matching at once, the portal changed its layout (or is down);
+        # the stores didn't leave. Those misses aren't recorded, so nothing is skipped for a week after a fix.
+        known = {n for n, _, _ in results if (cache.get(n) or {}).get("slug")}
+        lost = [n for n, _, e in results if n in known and e and e.get("slug") == ""]
+        broken = (len(known) >= 10 and len(lost) * 2 > len(known)) or (
+            len(results) >= 10 and not any(e and e.get("slug") for _, _, e in results))
+        if broken:
+            print(f"  ! {portal}: most store pages stopped matching; keeping the cached pages (layout change?)")
+        for name, r, entry in results:
+            if entry and not (broken and entry.get("slug") == ""):
                 cache[name] = entry
             if r and r["slug"] not in seen:
                 seen.add(r["slug"])
