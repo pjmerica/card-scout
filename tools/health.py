@@ -22,7 +22,7 @@ TITLE = "Site health: needs attention"
 
 # Thresholds: well below a normal run (FM ~237, DoC ~84, Rakuten ~100, BeFrugal ~70, bank bonuses ~265,
 # news ~140, 35/37 sources)
-MIN = {"Frequent Miler: Best Card Offers": 150, "Doctor of Credit: Best Sign-up Bonuses": 40,
+MIN = {"Frequent Miler: Best Card Offers": 150, "Frequent Miler: Offer terms": 150, "Doctor of Credit: Best Sign-up Bonuses": 40,
        "Rakuten cash-back rates": 70, "BeFrugal cash-back rates": 40, "Doctor of Credit: Best Bank Bonuses": 100}
 # Judged on whether the page parsed (ok), not the count: a week with no current transfer bonus is real
 MUST_PARSE = ["Frequent Miler: Transfer bonuses"]
@@ -63,6 +63,12 @@ def check() -> tuple[list[str], list[str]]:
     if ok < MIN_SOURCE_SHARE * len(srcs):
         down = [s["name"] for s in srcs if not s["ok"]][:15]
         problems.append(f"Only {ok}/{len(srcs)} sources online. Down: {', '.join(down)}")
+    rk = by_name.get("Rakuten card bonuses") or {}
+    if not rk.get("count"):
+        notes.append("Rakuten shows no bonus on any card (it may be paying none, or its card pages moved: HANDOFF.md §4).")
+    elif rk.get("matched", 0) < rk["count"]:
+        notes.append(f"{rk['count'] - rk.get('matched', 0)} Rakuten card bonus(es) match no offer by name: a card may have "
+                     "been renamed (cards.RAKUTEN_CARDS).")
     if not c.get("runs_tracked"):
         notes.append("History was reset (previous history.json not loaded); value-up/elevated signals restart.")
     return problems, notes

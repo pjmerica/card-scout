@@ -4,6 +4,7 @@ Credit card intelligence:
     first-year value estimate (bonus value + credits - fee).
   * Doctor of Credit "Best Current Credit Card Sign Up Bonuses": a curated pick list,
     with spend requirement, timeframe and annual fee.
+  * Rakuten's cash bonus on top of some cards' own offers (applying through its card pages).
   * Cash-back portal rates (Rakuten, BeFrugal) for clothing / department stores.
 The two offer lists are merged and ranked by a transparent first-year value model.
 """
@@ -12,7 +13,8 @@ from __future__ import annotations
 import concurrent.futures as cf
 import html
 import re
-from datetime import timedelta
+import time
+from datetime import date, timedelta
 
 from bs4 import BeautifulSoup
 
@@ -59,12 +61,106 @@ def _num(s: str) -> int:
     return int(float(s[:-1]) * 1000) if s.endswith("k") else int(float(s))
 
 
-def parse_fm() -> list[dict]:
-    raw = fetch(FM_URL)
+_WORD_NUM = {w: i for i, w in enumerate("one two three four five six seven eight nine ten eleven twelve".split(), 1)}
+_PERIOD = re.compile(r"(?:(\d+)|\b(" + "|".join(_WORD_NUM) + r"))[ -]?(day|month|billing cycle)s?\b|\bfirst year\b", re.I)
+_MONEY = re.compile(r"\$([\d,]+(?:\.\d+)?k?)\+?", re.I)
+NO_OFFER = re.compile(r"^none\b|no (?:longer offers a )?(?:current )?(?:welcome|bonus)|not (?:currently )?(?:have|offer|accepting)"
+                      r"|n't currently offer|no longer offers|currently no|waitlist", re.I)
+
+
+def _date(txt: str) -> str | None:
+    """m/d/yy or m/d/yyyy -> ISO date."""
+    m = re.search(r"(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})\b", txt or "")
+    if not m:
+        return None
+    mo, d, y = (int(x) for x in m.groups())
+    try:
+        return date(y if y > 99 else 2000 + y, mo, d).isoformat()
+    except ValueError:
+        return None
+
+
+def today_us() -> date:
+    """Offers end at midnight US time, so the date is taken 5 hours behind UTC."""
+    return (NOW - timedelta(hours=5)).date()
+
+
+def _spend_tiers(terms: str) -> list[tuple[int, int | None]]:
+    """(spend, months) for each purchase requirement in an offer's terms, in order. Left out: the bonus amounts
+    themselves, caps ("up to $2,500 spend/qtr"), repeats ("every $500K spent") and spend at one property."""
+    tiers = []
+    for m in _MONEY.finditer(terms):
+        before, after = terms[:m.start()].lower(), terms[m.end():].lower()
+        if re.search(r"(?:up to|every|per|then|get|earn|worth|plus|\+)\s*(?:an? (?:additional|extra)\s+)?$", before) \
+                or re.match(r"\s+(?:or more\s+)?at\s", after):
+            continue
+        if not (re.search(r"(?:\bspend(?:ing)?|\bafter|\bmak(?:e|ing)|we saw)(?:\s+(?:at least|of|a total of|an?))?\s*$", before)
+                or re.match(r"(?:\s+or more)?(?:\s+(?:in|on|total|net|eligible|non-housing))*\s+(?:purchases|spend)\b", after)):
+            continue
+        p = _PERIOD.search(after[:110])
+        months = None
+        if p and not re.search(r"\$\d", after[:p.start()]):
+            if p.group(3) is None:
+                months = 12
+            else:
+                n = int(p.group(1)) if p.group(1) else _WORD_NUM[p.group(2).lower()]
+                months = max(1, round(n / 30)) if p.group(3).lower() == "day" else n
+        tiers.append((_num(m.group(1)), months))
+    return tiers
+
+
+def parse_terms(terms: str, fee_txt: str = "") -> dict:
+    """Frequent Miler's terms for one card: spend (first tier), spend_full (the top tier, when the headline bonus
+    needs more), months, annual fee, first-year waiver and end date."""
+    tiers = _spend_tiers(terms)
+    spend, months = tiers[0] if tiers else (None, None)
+    top = max(tiers, default=(None, None), key=lambda t: t[0])
+    more = bool(tiers) and top[0] > spend
+    intro = re.search(r"\$([\d,]+) introductory annual fee.*?then \$([\d,]+)", fee_txt, re.I)
+    fee = re.search(r"\$([\d,]+)\s+annual fee", fee_txt, re.I)
+    exp = re.search(r"Offer Expires\s+([\d/]+)", terms, re.I)
+    return {
+        "terms": re.sub(r"\s*\(\s*\)", "", re.sub(r"\s*Rates & Fees\s*", " ", re.sub(r"\s+", " ", terms))).strip()[:400],
+        "spend": spend, "months": months,
+        "spend_full": top[0] if more else None, "months_full": top[1] if more else None,
+        "annual_fee": (_num(intro.group(2)) if intro else 0 if re.search(r"no annual fee", fee_txt, re.I)
+                       else _num(fee.group(1)) if fee else None),
+        "fee_waived": bool(intro and _num(intro.group(1)) == 0),
+        "expires": _date(exp.group(1)) if exp else None,
+        "limited": bool(exp or re.search(r"limited[- ]time", terms, re.I)),
+        "no_offer": bool(NO_OFFER.search(terms.strip())) and not tiers,
+    }
+
+
+def parse_fm_terms(soup: BeautifulSoup) -> dict[str, dict]:
+    """Card name -> terms, from the detail boxes (`.BObox`) below the two ranked tables."""
+    out = {}
+    for box in soup.select(".BObox"):
+        head, body = box.select_one(".BOhd"), box.select_one(".BOmo")
+        if not head or not body:
+            continue
+        name = head.get_text(" ", strip=True)
+        if name in out:
+            continue
+        strongs = body.find_all("strong")
+        fee_txt = strongs[-1].extract().get_text(" ", strip=True) if strongs else ""  # the fee is always the last bold text
+        t = parse_terms(body.get_text(" ", strip=True), fee_txt)
+        better = next((x.get_text(" ", strip=True) for x in box.select(".BOline")
+                       if x.get_text().strip().lower().startswith("recent better offer")), "")
+        t["recent_better"] = re.sub(r"^recent better offer:\s*", "", better, flags=re.I)[:200]
+        if t["recent_better"].strip(" .").lower() == "none":
+            t["recent_better"] = ""
+        out[name] = t
+    return out
+
+
+def parse_fm(raw: bytes | str | None = None) -> list[dict]:
+    raw = raw or fetch(FM_URL)
     if not raw:
         return []
     soup = BeautifulSoup(raw, "lxml")
     tables = soup.find_all("table")
+    terms = parse_fm_terms(soup)
     out, seen = [], set()
     for ti, tbl in enumerate(tables[:2]):
         for row in tbl.find_all("tr"):
@@ -88,12 +184,16 @@ def parse_fm() -> list[dict]:
                 "business": ti == 1 or "business" in name.lower(), "targeted": "targeted" in full.lower(),
                 "variable": "as high as" in offer.lower() or "up to" in offer.lower(),
                 "details": tip_txt[:400], "link": ("https://frequentmiler.com" + href) if href.startswith("/") else (href or FM_URL),
+                "terms": terms.get(name),
             })
     return out
 
 
-def parse_doc() -> list[dict]:
-    raw = fetch(DOC_URL)
+DOC_END = re.compile(r"\b(?:through|until|ends?|ending|expires?|expiring)\s+(?:on\s+|through\s+)?(\d{1,2}/\d{1,2}/\d{2,4})", re.I)
+
+
+def parse_doc(raw: bytes | str | None = None) -> list[dict]:
+    raw = raw or fetch(DOC_URL)
     if not raw:
         return []
     soup = BeautifulSoup(raw, "lxml")
@@ -113,6 +213,7 @@ def parse_doc() -> list[dict]:
             body.append(sib.get_text(" ", strip=True))
             sib = sib.find_next_sibling()
         text = " ".join(body)
+        end = DOC_END.search(text)
         spend = (re.search(r"spend(?:ing)?\s+(?:of\s+)?\$([\d,]+k?)", text, re.I)
                  or re.search(r"\$([\d,]+k?)\s+(?:in\s+)?(?:purchases|spend)", text, re.I))
         months = re.search(r"(?:within|in|first)\s+(?:the\s+first\s+)?(\d+)\s+months", text, re.I)
@@ -129,6 +230,7 @@ def parse_doc() -> list[dict]:
             "fee_waived": bool(re.search(r"waived (?:the )?first year|first year (?:annual fee )?waived", text, re.I)),
             "points": _num(pts.group(1)) if pts else None,
             "cash": _num(next(g for g in cash.groups() if g)) if cash else None,
+            "expires": _date(end.group(1)) if end else None,
             "elevated": bool(ELEVATED.search(text)), "targeted": "ymmv" in section.lower() or "targeted" in section.lower(),
             "business": "business" in section.lower() or "business" in title.lower(),
             "link": DOC_URL + "#" + (el.find("span").get("id", "") if el.find("span") else ""),
@@ -158,8 +260,76 @@ def _match(name: str, cands: list[dict], business: bool, taken: set) -> dict | N
     return best if best_s >= 0.5 else None
 
 
-def best_card_offers() -> tuple[list[dict], dict]:
+# Rakuten pays a cash bonus for getting some cards through its page for that card (found 2026-12-16 from Doctor of
+# Credit's Rakuten posts). Page slug -> Frequent Miler's card name. A card Rakuten isn't paying on now redirects to its
+# generic page, so a page that stops matching is normal.
+RAKUTEN_CARDS = {
+    "bofatravelrewardscreditcard": "Bank of America Travel Rewards credit card",
+    "bankofamericapremiumrewardscreditcard": "Bank of America Premium Rewards credit card",
+    "bofacustomizedcashrewardscreditcard": "Bank of America Customized Cash Rewards credit card",
+    "bofaunlimitedcashrewardscreditcard": "Bank of America Unlimited Cash Rewards credit card",
+    "citidoublecashcard": "Citi Double Cash Card",
+    "citistratacard": "Citi Strata Card",
+    "citistratapremiercard": "Citi Strata Premier Card",
+    "citistrataelitecard": "Citi Strata Elite Card",
+    "chasefreedomunlimited": "Chase Freedom Unlimited",
+    "chasefreedomflex": "Chase Freedom Flex",
+    "chasesapphirepreferred": "Chase Sapphire Preferred Card",
+    "chaseinkbusinessunlimited": "Ink Business Unlimited Credit Card",
+    "chaseinkbusinesscash": "Ink Business Cash Credit Card",
+}
+
+
+def card_key(name: str) -> str:
+    """Exact-name key ("Citi Strata" and "Citi Strata Premier" stay different cards)."""
+    name = re.sub(r"[®™℠*]", " ", html.unescape(name).lower())
+    return " ".join(w for w in re.findall(r"[a-z0-9+&]+", name) if w not in {"card", "credit", "the"})
+
+
+def rakuten_card_bonuses(workers: int = 4, pause: float = 2.0) -> tuple[list[dict], int]:
+    """Cards Rakuten pays a bonus on now (signed-out website amounts; members can see others), and pages read."""
+    def run(item):
+        slug, card = item
+        url = PORTALS["rakuten"]["url"].format(slug)
+        for attempt in range(3):  # a busy Rakuten answers with its generic page: 2 of 11 bonuses went missing in one run
+            time.sleep(pause * attempt)
+            status, head = fetch_head_status(url)
+            res = parse_rakuten_title(_title(head), card.replace("Ink", "Chase Ink", 1)) if status == 200 else False
+            if res is not False:
+                break
+        m = re.fullmatch(r"(up to\s+)?\$(\d+)(?:\.\d+)?", res[1], re.I) if res else None
+        row = {"portal": "Rakuten", "slug": slug, "card": card, "amount": int(m.group(2)), "up_to": bool(m.group(1)),
+               "pct": float(m.group(2)), "url": url} if m else None
+        return status, row
+
+    with cf.ThreadPoolExecutor(max_workers=workers) as ex:
+        res = list(ex.map(run, RAKUTEN_CARDS.items()))
+    return [r for _, r in res if r], sum(1 for s, _ in res if s == 200)
+
+
+def best_card_offers(portal_bonuses: list[dict] | None = None) -> tuple[list[dict], dict]:
     fm, doc = parse_fm(), parse_doc()
+    ranked, ended = rank_offers(fm, doc, portal_bonuses)
+    return ranked, {"fm": len(fm), "doc": len(doc), "terms": sum(1 for f in fm if f.get("terms")), "ended": ended}
+
+
+def rank_offers(fm: list[dict], doc: list[dict], portal_bonuses: list[dict] | None = None,
+                today: date | None = None) -> tuple[list[dict], list[str]]:
+    """Merge and rank. Returns the offers and the names of those dropped because their stated end date has passed."""
+    day = (today or today_us()).isoformat()
+    is_over = lambda iso: bool(iso) and iso < day  # noqa: E731 - the end date itself still counts as open
+    ended = [f["name"] for f in fm if is_over((f.get("terms") or {}).get("expires"))]
+    ended += [d["name"] for d in doc if is_over(d.get("expires"))]
+    fm = [f for f in fm if not is_over((f.get("terms") or {}).get("expires"))]
+    doc = [d for d in doc if not is_over(d.get("expires"))]
+    bonus_for = {card_key(b["card"]): b for b in portal_bonuses or []}
+    # Doctor of Credit lists "Rakuten, Extra $200-$425 On Bank of America Cards" as one pick. It belongs to the cards
+    # Rakuten is paying on, so it becomes their pick instead of a row of its own.
+    via = [d for d in doc if re.match(r"rakuten\b", d["name"], re.I) and re.search(r"bank of america", d["name"], re.I)]
+    boosted = [f for f in fm if not f["business"] and card_key(f["name"]).startswith("bank of america")
+               and card_key(f["name"]) in bonus_for]
+    if via and boosted:
+        doc = [d for d in doc if d not in via]
     offers = []
     taken_fm, doc_for = set(), {}
     for d in doc:
@@ -168,7 +338,7 @@ def best_card_offers() -> tuple[list[dict], dict]:
             taken_fm.add(id(f))
             doc_for[id(f)] = d
     for f in fm:
-        offers.append({**f, "doc": doc_for.get(id(f))})
+        offers.append({**f, "doc": doc_for.get(id(f)) or (via[0] if via and f in boosted else None)})
     matched_doc = {id(v) for v in doc_for.values()}
     for d in doc:  # DoC picks FM doesn't list
         if id(d) not in matched_doc:
@@ -186,44 +356,59 @@ def best_card_offers() -> tuple[list[dict], dict]:
             if not d.get("fee_waived"):
                 value -= fee
             est = True
-        score = min(70, (value or 0) / 40)
+        base_value = value  # what history compares: a portal bonus moving isn't the card's own offer going up
+        bonus = bonus_for.get(card_key(o["name"]))
+        if bonus and not bonus["up_to"]:  # "up to $100" (new customers only) is shown but not counted
+            value = (value or 0) + bonus["amount"]
+        score = worth = min(70, (value or 0) / 40)
+        # a flag can at most double what the value earns, or a $180 card with two flags outranks a $725 one
+        flag = lambda points: min(points, max(5, worth))  # noqa: E731
         reasons = []
         if o.get("fm_value"):
             reasons.append(f"${o['fm_value']:,} est. first-year value (Frequent Miler)")
-        elif value:
-            reasons.append(f"≈${value:,} est. first-year value")
+        elif base_value:
+            reasons.append(f"≈${base_value:,} est. first-year value")
+        if bonus:
+            reasons.append(f"{'Up to ' if bonus['up_to'] else ''}${bonus['amount']:,} more through {bonus['portal']}")
+        # Frequent Miler's terms go with the offer shown; Doctor of Credit's fill in only for cards FM has no terms for
+        t = o.get("terms") or {}
+        src = t if t else d
         if d:
-            score += 15
+            score += flag(15)
             reasons.append("On Doctor of Credit's best-offers list")
-        if d.get("elevated"):
-            score += 10
-            reasons.append("Elevated / highest-ever wording")
+        fm_peak = bool(t.get("limited") and not t.get("recent_better") and not t.get("no_offer"))
+        if d.get("elevated") or fm_peak:
+            score += flag(10)
+            reasons.append("Elevated / highest-ever wording" if d.get("elevated")
+                           else "Limited time, and no better recent offer (Frequent Miler)")
         perk_txt = f"{o.get('details', '')} {d.get('text', '')}"
         clothing_perk = bool(CLOTHING_PERK.search(perk_txt))
         if clothing_perk:
             score += 6
             m = CLOTHING_PERK.search(perk_txt)
             reasons.append(f"Shopping perk: {m.group(0)}")
-        spend = d.get("spend")
-        if spend:
-            if spend <= 4000:
+        spend, spend_full = src.get("spend"), src.get("spend_full")
+        need = spend_full or spend  # the value counts the whole bonus, so judge the spend that earns it
+        if need:
+            if need <= 4000:
                 score += 6
-                reasons.append(f"Reachable with holiday spend (${spend:,})")
-            elif spend >= 15000:
+                reasons.append(f"Reachable with holiday spend (${need:,})")
+            elif need >= 15000:
                 score -= 10
         if o.get("targeted"):
             score -= 4
         ranked.append({
-            "name": o["name"], "offer": o["offer"], "value": value, "value_is_estimate": est,
+            "name": o["name"], "offer": o["offer"], "value": value, "value_is_estimate": est, "base_value": base_value,
             "business": o["business"], "targeted": o.get("targeted", False), "variable": o.get("variable", False),
-            "details": o.get("details", ""), "link": o["link"], "doc_pick": bool(d), "elevated": bool(d.get("elevated")),
-            "spend": spend, "months": d.get("months"), "annual_fee": d.get("annual_fee"),
-            "fee_waived": d.get("fee_waived", False), "clothing_perk": clothing_perk,
+            "details": o.get("details", ""), "link": o["link"], "doc_pick": bool(d),
+            "elevated": bool(d.get("elevated")) or fm_peak,
+            "spend": spend, "months": src.get("months"), "spend_full": spend_full, "months_full": src.get("months_full"),
+            "annual_fee": src.get("annual_fee"), "fee_waived": src.get("fee_waived", False),
+            "expires": src.get("expires"), "terms": t.get("terms", ""), "portal": bonus, "clothing_perk": clothing_perk,
             "score": round(score, 1), "reasons": reasons,
         })
     ranked.sort(key=lambda x: -x["score"])
-    status = {"fm": len(fm), "doc": len(doc)}
-    return ranked, status
+    return ranked, ended
 
 
 # ---------------------------------------------------------------------------

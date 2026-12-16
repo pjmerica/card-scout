@@ -77,6 +77,158 @@ def test_name_matching_is_one_to_one_and_typed():
     assert cards._match(d["name"], fm, True, {id(fm[0])}) is None
 
 
+# --- 2026-12-16: Frequent Miler's terms, ended offers, Rakuten's card bonuses, ranking ---------------------------
+def _t(terms, fee="No Annual Fee"):
+    t = cards.parse_terms(terms, fee)
+    return t["spend"], t["months"], t["spend_full"], t["months_full"]
+
+
+def test_fm_terms_spend_and_period():
+    assert _t("Earn $750 ( *awarded as 75,000 points ) after $6k spend in the first 3 months.") == (6000, 3, None, None)
+    assert _t("Get 75K bonus points and a $99 Companion Fare (plus taxes and fees from $23) after spending $3K in the first 90 days.") \
+        == (3000, 3, None, None)
+    assert _t("$200 cash back after spending $1.5K in first six months. Note: $200 is awarded as 20,000 points.") == (1500, 6, None, None)
+    assert _t("150K miles after $40K spend in first 4 months + additional 150K miles & $1K Capital One Business Travel credit "
+              "after $120K total spend within first 4 months") == (40000, 4, 120000, 4)
+    assert _t("Earn a $2K cash bonus when you spend $30K in the first 3 months + earn an additional $2K bonus for every $500K "
+              "spent within the first year") == (30000, 3, None, None)
+    assert _t("$200 after $1K spend in the first 90 days + 6% back in quarterly category of your choice (up to $2,500 spend/qtr) "
+              "for the first year") == (1000, 3, None, None)
+    assert _t("45K points after $1K spend in first 90 days + 45K points after spending $500 at Wyndham properties in the first "
+              "180 days.") == (1000, 3, None, None)
+    assert _t("25K miles after $2K spend within 90 days of account opening + 15K miles after $6K spend in first year") == (2000, 3, 6000, 12)
+    assert _t("Earn 3 Free Night Awards after spending $3K on eligible purchases within 3 months of account opening. Special Offer "
+              "through 6/30/2027: Get up to $100 in statement credits after spending $500 on eligible airline purchases.") == (3000, 3, None, None)
+    assert _t("50K points after spending $3K by 3/31/27") == (3000, None, None, None)
+    assert _t("$100 Bilt Cash when you apply & are approved") == (None, None, None, None)
+
+
+def test_fm_terms_fee_end_date_and_no_offer():
+    t = cards.parse_terms("Limited Time Offer: Earn 70K bonus points plus a free night reward after you spend $2K in purchases on "
+                          "the card in the first 6 months. (Offer Expires 1/13/2027)", "No Annual Fee")
+    assert t["annual_fee"] == 0 and not t["fee_waived"] and t["expires"] == "2027-01-13" and t["limited"]
+    w = cards.parse_terms("80K miles after $2,000 spend in first 3 months", "$0 introductory annual fee for the first year, then $99")
+    assert w["annual_fee"] == 99 and w["fee_waived"] and w["expires"] is None and not w["limited"]
+    assert cards.parse_terms("x", "$1,095 Annual Fee")["annual_fee"] == 1095 and cards.parse_terms("x", "")["annual_fee"] is None
+    for none in ("None", "No Welcome Offer", "Currently no welcome offer", "This card doesn't currently offer a welcome bonus",
+                 "There is currently no welcome offer", "This card no longer offers a welcome offer", "Waitlist Only"):
+        assert cards.parse_terms(none)["no_offer"], none
+    assert not cards.parse_terms("$150 statement credit after first purchase in first 90 days")["no_offer"]
+
+
+FM_PAGE = """<table><tr><td><div class="BOtmo"><strong><a href="/AmxHilton/#Goto">Hilton Honors American Express Card</a></strong>
+<br/>70K Points + free night certificate<br/><div class="BOfyv"><span><a>ⓘ $725 1st Yr Value Estimate</a></span></div></div></td></tr>
+<tr><td><div class="BOtmo"><strong><a href="/old/">Old Offer Card</a></strong><br/>90K points<div class="BOfyv">ⓘ $900 1st Yr Value Estimate</div></div></td></tr>
+</table><table><tr><td></td></tr></table>
+<div class="BObox"><div class="BOhd"><a>Hilton Honors American Express Card</a></div><div class="BOmo">Limited Time Offer: Earn 70K bonus points
+after you spend $2K in purchases on the card in the first 6 months. <a>Rates &amp; Fees</a><br/>(Offer Expires 1/13/2027)<strong>No Annual Fee</strong></div></div>
+<div class="BObox"><div class="BOhd"><a>Old Offer Card</a></div><div class="BOmo">90K after $4K spend in the first 3 months
+(Offer Expires 12/14/2026)<strong>$95 Annual Fee</strong></div><div class="BOline"><strong>Recent better offer: </strong>None</div></div>"""
+DAY = datetime.date(2026, 12, 16)
+
+
+def test_fm_detail_boxes_join_the_table_and_ended_offers_drop():
+    fm = cards.parse_fm(FM_PAGE)
+    assert [f["name"] for f in fm] == ["Hilton Honors American Express Card", "Old Offer Card"]
+    h = fm[0]["terms"]
+    assert (h["spend"], h["months"], h["annual_fee"], h["expires"]) == (2000, 6, 0, "2027-01-13") and "Rates" not in h["terms"]
+    ranked, ended = cards.rank_offers(fm, [], today=DAY)
+    assert [o["name"] for o in ranked] == ["Hilton Honors American Express Card"] and ended == ["Old Offer Card"]
+    o = ranked[0]
+    assert o["elevated"] and o["annual_fee"] == 0 and o["spend"] == 2000 and o["expires"] == "2027-01-13"
+    same_day, _ = cards.rank_offers(cards.parse_fm(FM_PAGE), [], today=datetime.date(2026, 12, 14))
+    assert len(same_day) == 2, "an offer is still open on its last day"
+
+
+DOC_PAGE = """<article><h2>Personal Cards</h2><h3><span id="sw">Chase Southwest 80,000 – 90,000 Points</span></h3>
+<p>Plus card ($99 fee) 80,000 points after spending $1,000. The Priority card has 90,000 points after spending $3,000. Valid through 12/2/26.</p>
+<h3><span id="at">Bank of America Alaska Atmos Ascent – 80,000</span></h3><p>80,000 points after spending $5,000. $95 annual fee.</p></article>"""
+
+
+def test_doc_offer_past_its_stated_date_is_dropped():
+    doc = cards.parse_doc(DOC_PAGE)
+    assert doc[0]["expires"] == "2026-12-02" and doc[1]["expires"] is None
+    ranked, ended = cards.rank_offers([], doc, today=DAY)
+    assert [o["name"] for o in ranked] == ["Bank of America Alaska Atmos Ascent – 80,000"] and "Southwest" in ended[0]
+    assert len(cards.rank_offers([], doc, today=datetime.date(2026, 12, 2))[0]) == 2
+
+
+def _fm_card(name, value, terms, fee="No Annual Fee", business=False):
+    return {"name": name, "offer": "x", "fm_value": value, "business": business, "targeted": False, "variable": False,
+            "details": "", "link": "l", "terms": cards.parse_terms(terms, fee) | {"recent_better": ""}}
+
+
+def _doc_pick(name, **kw):
+    return {"name": name, "section": "", "text": "", "spend": None, "months": None, "annual_fee": None, "fee_waived": False,
+            "points": None, "cash": None, "elevated": False, "targeted": False, "business": False, "link": "d", "expires": None} | kw
+
+
+def test_fm_terms_win_over_doc_for_the_offer_shown():
+    fm = [_fm_card("Ink Business Unlimited® Credit Card", 1074, "Earn $750 after $6k spend in the first 3 months.", business=True)]
+    doc = [_doc_pick("Chase Ink Unlimited Business – 100,000 Points", spend=8000, months=4, business=True)]
+    doc[0]["name"] = "Ink Business Unlimited – 100,000 Points"
+    o = cards.rank_offers(fm, doc, today=DAY)[0][0]
+    assert o["doc_pick"] and o["spend"] == 6000 and o["months"] == 3, "Doctor of Credit's $8,000 belongs to another offer"
+
+
+def test_rakuten_card_bonus_is_added_once_and_up_to_is_not_counted():
+    fm = [_fm_card("Bank of America® Travel Rewards credit card", 234, "25K after $1K spend in the first 90 days"),
+          _fm_card("Bank of America® Business Advantage Travel Rewards World Mastercard® credit card", 300, "50K after $5K spend", business=True),
+          _fm_card("Citi Strata℠ Card", 200, "20,000 points after $1,000 spend in the first 3 months"),
+          _fm_card("Citi Strata Premier℠ Card", 700, "60,000 points after $4,000 spend in the first 3 months"),
+          _fm_card("Chase Freedom Unlimited®", 296, "Earn $200 after spending $500 in the first 3 months")]
+    b = lambda card, amount, up_to=False: {"portal": "Rakuten", "card": card, "amount": amount, "up_to": up_to, "url": "u", "slug": card}  # noqa: E731
+    extra = [b("Bank of America Travel Rewards credit card", 300), b("Citi Strata Card", 225), b("Chase Freedom Unlimited", 100, True)]
+    doc = [_doc_pick("Rakuten, Extra $200-$425 On Bank of America Cards", targeted=True)]
+    by = {o["name"]: o for o in cards.rank_offers(fm, doc, extra, today=DAY)[0]}
+    boa = by["Bank of America® Travel Rewards credit card"]
+    assert boa["value"] == 534 and boa["base_value"] == 234 and boa["doc_pick"], boa
+    assert by["Bank of America® Business Advantage Travel Rewards World Mastercard® credit card"]["portal"] is None
+    assert by["Citi Strata℠ Card"]["value"] == 425 and by["Citi Strata Premier℠ Card"]["portal"] is None
+    assert by["Chase Freedom Unlimited®"]["value"] == 296 and by["Chase Freedom Unlimited®"]["portal"]["amount"] == 100
+    assert not any(n.startswith("Rakuten") for n in by), "the pick moves to the cards it's about"
+    assert any(o["name"].startswith("Rakuten") for o in cards.rank_offers(fm, doc, [], today=DAY)[0]), "kept when no card has a bonus"
+    # a portal bonus appearing isn't "Value up"
+    h = {"offers": {boa["name"]: {"first": "x", "values": [["x", 234]]}}, "rakuten": {}, "news": {}, "runs": ["x"]}
+    history.apply_offers(h, [boa])
+    assert not boa["value_up"] and h["offers"][boa["name"]]["values"] == [["x", 234]]
+
+
+def test_rakuten_card_pages():
+    orig = cards.fetch_head_status
+    T = {"bofatravelrewardscreditcard": "Bank of America® Travel Rewards Credit Card Coupons, Promo Codes &amp; $300 Cash Back - December 2026 | Rakuten",
+         "chasefreedomunlimited": "Chase Freedom Unlimited® Coupons, Promo Codes &amp; Up to $100 Cash Back - December 2026 | Rakuten",
+         "chaseinkbusinesscash": "Chase Ink Business Cash® Credit Card Coupons, Promo Codes &amp; $100 Cash Back - December 2026 | Rakuten",
+         "citistratacard": "Citi Strata® Card Coupons, Promo Codes &amp; No Cash Back - December 2026 | Rakuten"}
+    try:
+        cards.fetch_head_status = lambda url, *a, **k: (
+            200, f"<title data-next-head=\"\">{T.get(url.rsplit('/', 1)[1], 'Rakuten: Shop. Get Cash Back. Repeat.')}</title>")
+        rows, pages = cards.rakuten_card_bonuses(workers=1, pause=0)
+        assert pages == len(cards.RAKUTEN_CARDS)
+        assert {r["slug"]: (r["amount"], r["up_to"]) for r in rows} == {
+            "bofatravelrewardscreditcard": (300, False), "chasefreedomunlimited": (100, True), "chaseinkbusinesscash": (100, False)}
+        # the generic page once, then the real one
+        seen = set()
+        def busy(url, *a, **k):
+            slug = url.rsplit("/", 1)[1]
+            first, _ = slug not in seen, seen.add(slug)
+            return 200, f"<title>{'Rakuten: Shop. Get Cash Back. Repeat.' if first else T.get(slug, 'Rakuten: Shop.')}</title>"
+        cards.fetch_head_status = busy
+        assert len(cards.rakuten_card_bonuses(workers=1, pause=0)[0]) == 3
+        cards.fetch_head_status = lambda url, *a, **k: (0, None)
+        assert cards.rakuten_card_bonuses(workers=1, pause=0) == ([], 0)
+    finally:
+        cards.fetch_head_status = orig
+
+
+def test_flags_cannot_outweigh_value():
+    fm = [_fm_card("Small Card", 179, "$200 after $1K spend in the first 90 days"),
+          _fm_card("Hilton Honors American Express Card", 725, "Limited Time Offer: 70K after $2K spend in the first 6 months")]
+    doc = [_doc_pick("Small Card $200", elevated=True)]
+    ranked = cards.rank_offers(fm, doc, today=DAY)[0]
+    assert [o["name"] for o in ranked] == ["Hilton Honors American Express Card", "Small Card"]
+
+
 def test_offer_history_value_up_and_new():
     h = {"offers": {}, "rakuten": {}, "news": {}, "runs": []}
     o = [{"name": "Card A", "value": 1000, "offer": "60K"}]

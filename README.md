@@ -13,7 +13,7 @@ Companion site for the deals themselves: [Deal Scout](https://pjmerica.github.io
 
 | Tab | What it shows |
 |---|---|
-| 💳 Sign-up offers | About 270 cards (personal and business). Each shows the offer, estimated first-year value, minimum spend, annual fee, why it ranks, and badges (Value up, New, Elevated, DoC pick, Targeted, Shopping perk). Filters: no fee in year 1, minimum spend of $5k or less |
+| 💳 Sign-up offers | About 270 cards (personal and business). Each shows the offer, estimated first-year value, minimum spend, annual fee, end date, any extra cash for applying through Rakuten, why it ranks, and badges (Value up, New, Elevated, DoC pick, Targeted, Shopping perk). Filters: no fee in year 1, minimum spend of $5k or less |
 | 📰 Card news & offers | Card-linked offers (Amex, Chase, Capital One), portal deals, sign-up bonus news, bank bonuses and transfer bonuses, ranked with reasons. A NEW badge marks posts that appeared since the last run |
 | 💸 Cash back | Rakuten and BeFrugal side by side for about 100 clothing and department stores, the better rate shaded, with usual and highest-seen rates and an Elevated flag |
 | 🔁 Transfer bonuses | Current and upcoming bank-points → airline/hotel transfer bonuses (Frequent Miler), each compared with every past bonus for the same pair since 2017 (biggest ever, ties the best, first time) |

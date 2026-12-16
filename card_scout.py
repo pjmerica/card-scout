@@ -7,6 +7,7 @@ Pipeline
   1. Gather   (in parallel)
               - Frequent Miler "Best Credit Card Offers" table (first-year value estimates)
               - Doctor of Credit "Best Current Sign Up Bonuses" list (spend, fee, elevated)
+              - Rakuten's extra cash for getting some cards through its site
               - Rakuten and BeFrugal cash-back rates for ~120 clothing / department stores
               - Frequent Miler transfer bonuses (current + every past one, for context)
               - Doctor of Credit "Best Bank Account Bonuses"
@@ -121,12 +122,21 @@ def gather_news() -> tuple[list[Item], list[dict]]:
     return items, status
 
 
-def gather_offers() -> tuple[list[dict], list[dict]]:
-    offers, st = cards.best_card_offers()
-    print(f"  offers: {st['fm']} Frequent Miler, {st['doc']} Doctor of Credit -> {len(offers)} ranked")
+def gather_offers(hist: dict) -> tuple[list[dict], list[dict]]:
+    extra, pages = cards.rakuten_card_bonuses()
+    history.apply_rates(hist, "cardbonus", extra)
+    offers, st = cards.best_card_offers(extra)
+    on = sum(1 for o in offers if o.get("portal"))
+    print(f"  offers: {st['fm']} Frequent Miler ({st['terms']} with terms), {st['doc']} Doctor of Credit -> {len(offers)} ranked"
+          f" ({len(st['ended'])} ended: {', '.join(st['ended']) or 'none'})")
+    print(f"  rakuten card bonuses: {len(extra)} ({on} matched to an offer)")
     return offers, [
         {"name": "Frequent Miler: Best Card Offers", "url": cards.FM_URL, "kind": "offers", "ok": st["fm"] > 0, "count": st["fm"]},
+        {"name": "Frequent Miler: Offer terms", "url": cards.FM_URL, "kind": "offers", "ok": st["terms"] > 0, "count": st["terms"]},
         {"name": "Doctor of Credit: Best Sign-up Bonuses", "url": cards.DOC_URL, "kind": "offers", "ok": st["doc"] > 0, "count": st["doc"]},
+        # ok = the pages answered; Rakuten paying on no card at all can be real. `matched` is what the page shows
+        {"name": "Rakuten card bonuses", "url": "https://www.rakuten.com/", "kind": "offers", "ok": pages > 0,
+         "count": len(extra), "matched": on},
     ]
 
 
@@ -196,8 +206,8 @@ def write_outputs(offers, rates, items, status, hist, extra=None) -> Path:
         "deal_scout_url": DEAL_SCOUT_URL,
     }
     (SITE / "cards.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    cols = ["score", "name", "business", "offer", "value", "value_is_estimate", "spend", "months", "annual_fee",
-            "fee_waived", "doc_pick", "elevated", "value_up", "new_offer", "targeted", "clothing_perk", "reasons", "link"]
+    cols = ["score", "name", "business", "offer", "value", "value_is_estimate", "spend", "months", "spend_full", "annual_fee",
+            "fee_waived", "expires", "doc_pick", "elevated", "value_up", "new_offer", "targeted", "clothing_perk", "reasons", "link"]
     with open(SITE / "offers.csv", "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
         w.writerow(cols)
@@ -224,7 +234,7 @@ def main() -> int:
     print("Gathering…")
     slugs = hist["slugs"]
     with cf.ThreadPoolExecutor(max_workers=6) as ex:
-        fo, fn = ex.submit(gather_offers), ex.submit(gather_news)
+        fo, fn = ex.submit(gather_offers, hist), ex.submit(gather_news)
         fr = ex.submit(gather_portal, "rakuten", slugs.setdefault("rakuten", {}))
         fb = ex.submit(gather_portal, "befrugal", slugs.setdefault("befrugal", {}))
         ft, fk = ex.submit(gather_transfers), ex.submit(gather_bank)

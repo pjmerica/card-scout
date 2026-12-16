@@ -1,6 +1,6 @@
 # Card Scout: handoff
 
-**Written:** 2026-11-18 · **Updated:** 2026-12-07 (new sources: transfer bonuses, bank bonuses, BeFrugal, 9 news feeds) · **Owner:** pjmerica · **Local path:** `C:\Users\pjmer\Documents\card-scout`
+**Written:** 2026-11-18 · **Updated:** 2026-12-16 (spend, fee and end dates for every card; ended offers removed; Rakuten's card bonuses; Rakuten title fix) · **Owner:** pjmerica · **Local path:** `C:\Users\pjmer\Documents\card-scout`
 **Repo:** https://github.com/pjmerica/card-scout · **Live:** https://pjmerica.github.io/card-scout/
 
 Everything you need to keep this running, change it, or extend it.
@@ -38,7 +38,7 @@ Black Friday timing, and offers reachable with holiday spending.
 | Task | Command / place |
 |---|---|
 | Run locally | `py -X utf8 card_scout.py --open` (or `run_card_scout.bat`). Takes about 20 s |
-| Tests | `py -X utf8 tests/test_cards.py` (20 logic tests) · `node tests/smoke.js site/index.html` (renders every tab and filter against fresh data, then clicks every tab, chip and button; fails on a throw, empty output, `undefined` or `NaN`) |
+| Tests | `py -X utf8 tests/test_cards.py` (30 logic tests) · `node tests/smoke.js site/index.html` (renders every tab and filter against fresh data, then clicks every tab, chip and button; fails on a throw, empty output, `undefined` or `NaN`) |
 | Deploy | `.github/workflows/cards.yml`: on push to `main`, every 4 h (`43 */4 * * *`), or manually (`gh workflow run cards.yml`). Steps: tests → scrape → smoke test → job summary → health (always) → Pages deploy. **A failing test or smoke test blocks the deploy**, so the live site keeps its last good version |
 | Refresh from the owner's PC | Since 2026-11-27 (owner: "yeah do that"): GitHub ran the 4-hourly schedule only every 8–13 h (the data was 12 h old), so the Windows scheduled task `DealScout-Refresh` on the owner's PC also starts `cards.yml` (`gh workflow run`) when the live `cards.json` is 230+ min old and no run is queued or running. The script is Deal Scout's `tools/pc_refresh.py` (one task for both sites; log `%LOCALAPPDATA%\DealScout\pc_refresh.log`). Every 30 min while the owner is logged in and the PC is awake, until 2027-01-18. `cards.json` must keep `"generated"` as its first key (the script reads only the first 400 bytes). Remove: `Unregister-ScheduledTask -TaskName DealScout-Refresh -Confirm:$false` (that also stops Deal Scout's) |
 | Health issue | `tools/health.py` (§4c). Test the alert with `gh workflow run cards.yml -f health_test=true`; the next normal run closes the issue |
@@ -55,7 +55,7 @@ The script also reconfigures stdout itself. `py -I` (isolated) ignores `PYTHONIO
 | File | Role |
 |---|---|
 | `card_scout.py` | Orchestrator. Gathers offers, portal rates, transfer and bank bonuses and news in parallel threads, applies history, writes `site/` |
-| `cards.py` | `parse_fm()`, `parse_doc()`, `best_card_offers()` (merge + value model + score), `portal_rates()` (Rakuten, BeFrugal; slug cache), `compare_portals()` |
+| `cards.py` | `parse_fm()` + `parse_terms()`, `parse_doc()`, `rakuten_card_bonuses()`, `rank_offers()` (drop ended, merge, value model, score), `portal_rates()` (Rakuten, BeFrugal; slug cache), `compare_portals()` |
 | `bonuses.py` | `parse_fm_transfers()` / `transfer_bonuses()`, `parse_doc_bank()` / `bank_bonuses()` (§4) |
 | `news.py` | News relevance filter, category, explainable score, de-duplication |
 | `history.py` | Run-to-run memory (offers, portal rates, bank bonuses, news, portal slug cache), loaded from the live site |
@@ -72,7 +72,12 @@ The script also reconfigures stdout itself. `py -I` (isolated) ignores `PYTHONIO
 
 ### Frequent Miler "Best Credit Card Offers": `cards.parse_fm()`
 - URL: https://frequentmiler.com/best-credit-card-offers/ (about 1.3 MB of HTML).
-- **Table 0 = personal cards (~180 rows), table 1 = business (~55).** Later tables repeat cards by issuer and are ignored.
+- **Table 0 = personal cards (~180 rows), table 1 = business (~55)**: the card list, the headline offer and the value.
+- **Detail boxes (`.BObox`, one per card, in the issuer tables further down)** carry the exact terms, joined by card name
+  (236 of 237 on 2026-12-16). `.BOhd` name; `.BOmo` terms, whose last bold text is the fee; "(Offer Expires 1/13/2027)";
+  a `.BOline` "Recent better offer". `parse_terms()` reads spend, months, the full-bonus spend of a tiered offer
+  (`spend_full`), fee, first-year waiver and end date. Before 2026-12-16 these boxes were ignored, so spend and fee came
+  from Doctor of Credit's entry, which can describe a different offer (Ink Unlimited showed $8,000, not $6,000).
 - Each row: `.BOtmo` → `<strong><a>` card name; the text after it is the offer ("As high as 175K points");
   `.BOfyv` → "ⓘ $2511 1st Yr Value Estimate"; `.FMtipL` → credits breakdown (shown as "Credits:" on the site).
 - Links are FM's own `/AmxPlat/#Goto`-style redirects, made absolute.
@@ -85,10 +90,16 @@ The script also reconfigures stdout itself. `py -I` (isolated) ignores `PYTHONIO
   `<p>` siblings up to the next heading are its text.
 - Regexes pull out: spend (`spending $4,000`, `after $12,000 spend`, `requires $5,000 in spend`), months or days (days ÷ 30),
   annual fee (`$95 annual fee`, `no annual fee` → 0), first-year waiver, points, cash, and elevated wording.
-- Fee and spend are **only known for DoC-listed cards**. FM rows have no spend or fee, so those cells are blank.
+- Its spend, months and fee are used **only for cards FM has no terms for**. "Valid through 12/2/26" in the text is its end date.
+- This list goes stale: on 2026-12-16 it still had an offer that ended Dec 14 and one that ended Dec 7.
 - **Breaks if** DoC changes heading levels. Symptom: `doc: 0`.
 
-### Merging FM + DoC: `best_card_offers()`
+### Merging FM + DoC: `best_card_offers()` → `rank_offers()`
+- **An offer whose stated end date has passed is dropped** (owner, 2026-12-16; the last day itself counts as open, US time).
+  The build log names the dropped ones. A dropped DoC entry also stops flagging its FM card as a pick. The page hides an
+  offer that ends between builds.
+- DoC's "Rakuten, Extra $200-$425 On Bank of America Cards" entry becomes the DoC pick of the BofA cards Rakuten is
+  paying on, instead of a row of its own.
 - Matching is **one-to-one and type-aware**: each DoC card picks its best FM card of the *same* personal/business type
   that isn't already taken, by token Jaccard similarity of 0.5 or more. Tokens drop ®™, numbers, "card", "credit", "business",
   "points", "up to", and so on. (Bug fixed during development: without type-awareness "Venture X Business" matched the personal
@@ -97,11 +108,24 @@ The script also reconfigures stdout itself. `py -I` (isolated) ignores `PYTHONIO
 
 ### Offer value and score
 - **Value** = FM's first-year estimate if present. Otherwise points × cents-per-point (`POINT_VALUES` in `cards.py`:
-  MR/UR 1.3, TYP/C1 1.2, Bilt 1.4, Hyatt 1.6, Hilton 0.45, Marriott 0.7, airlines 1.0–1.3), plus cash, minus the fee if not waived.
-- **Score** = min(70, value/40) +15 DoC pick +10 elevated wording +6 shopping perk (`CLOTHING_PERK` regex: Lululemon,
-  Saks, Nordstrom, purchase/return protection, Walmart+, Amazon, Target…) +6 if spend ≤ $4k, −10 if spend ≥ $15k,
+  MR/UR 1.3, TYP/C1 1.2, Bilt 1.4, Hyatt 1.6, Hilton 0.45, Marriott 0.7, airlines 1.0–1.3), plus cash, minus the fee if not waived. A fixed Rakuten card bonus is then added; `base_value` is the
+  value without it, and that is what history compares for "Value up".
+- **Score** = min(70, value/40) +15 DoC pick +10 elevated (DoC's wording, or an FM limited-time / dated offer with no
+  better recent one). **Each of those two is capped at the value part, or 5 if higher** (2026-12-16: a $179 card with both
+  flags outranked the $725 no-fee Hilton card). Then +6 shopping perk (`CLOTHING_PERK` regex: Lululemon,
+  Saks, Nordstrom, purchase/return protection, Walmart+, Amazon, Target…) +6 if the spend for the full bonus ≤ $4k, −10 if ≥ $15k,
   −4 targeted. Then `card_scout.apply_offer_history_signals`: **+10 value up**, **+4 new offer**.
 - Business cards dominate on raw value (300K-point offers). The site shows Personal and Business separately, defaulting to Personal.
+
+### Rakuten's bonus on new cards: `cards.rakuten_card_bonuses()` (added 2026-12-16)
+- Rakuten pays cash for getting some Bank of America, Citi and Chase cards through its page for that card
+  (`rakuten.com/shop/bofatravelrewardscreditcard`, title "… & $300 Cash Back"). `RAKUTEN_CARDS` maps each page to FM's card
+  name; matching is by exact name (`card_key`), so Citi Strata and Citi Strata Premier stay apart.
+- The amounts are Rakuten's signed-out website ones. Members can see others and the app often shows more. The Rakuten
+  account must pay cash, not Amex points. "Up to $100" (new Chase customers) is shown but not counted in the value.
+- A card Rakuten isn't paying on shows its generic page. So does a busy moment, so each page gets 3 tries.
+- New cards: Doctor of Credit's Rakuten posts (https://www.doctorofcredit.com/tag/rakuten/) link the pages.
+- `offers[].portal` carries it. It is kept out of `rakuten[]` and `portals[]`, which Deal Scout reads (§4b).
 
 ### Cash-back portals: `cards.portal_rates()` (Rakuten, BeFrugal)
 Both portals put the store's rate in the page `<title>`, so only the first chunk of each store page is read.
@@ -115,6 +139,10 @@ store page without a rate, or `False` for the wrong page (then the next slug gue
   2026-12-07 during testing: Gap and J.Crew Factory disappeared for one run). That looks exactly like "not carried",
   and the loose first-word guess then finds the sister store ("jcrew" for "J.Crew Factory"). So misses need 3 runs,
   and a match on the first-word guess is used but **never cached**.
+- **If most known store pages stop matching in one run, the misses aren't recorded** (`broken` in `portal_rates`): the portal
+  changed its layout. On 2026-12-16 Rakuten switched to `<title data-next-head="">`, the reader wanted a bare `<title>`,
+  and the live site had no Rakuten rates for 35 minutes. All 100 stores were one miss away from a 7-day skip that would
+  have outlived the fix.
 - `compare_portals()` merges the two by config store name into `portals[]` (each portal's rate, usual, highest, and
   the best one). The Cash back tab shows it, and Deal Scout's badges read it (§4b). `rakuten[]` stays as it was.
 
@@ -201,7 +229,7 @@ If Card Scout is down, Deal Scout just shows no badges and notes it in its healt
 ## 4c. Breakage alerts
 
 `tools/health.py` runs as the last CI step, even when earlier steps fail. It keeps one GitHub issue, **"Site health: needs
-attention"**: opened when a source falls below its floor (Frequent Miler 150+, Doctor of Credit 40+, Rakuten 70+,
+attention"**: opened when a source falls below its floor (Frequent Miler 150+, its offer terms 150+, Doctor of Credit 40+, Rakuten 70+,
 BeFrugal 40+, DoC bank bonuses 100+, the transfer-bonus page parsed, news 50+,
 80%+ of sources online, Reddit excluded) or a test fails. It updates when the problem list changes and closes itself when the
 next build passes. No open issue means nothing to do. The workflow needs `permissions: issues: write`.
@@ -213,6 +241,7 @@ next build passes. No open issue means nothing to do. The workflow needs `permis
   **New offer** = a card name first seen after the baseline run.
 - `rakuten`, `befrugal`: per slug, a rate series. **Elevated** = above the median of the series. **Highest seen** = its max.
   The page shows "usual" / "high" only when they differ from the current rate.
+- `cardbonus`: the same rate series for Rakuten's card bonuses (amounts in dollars).
 - `news`: first-seen per link (Slickdeals thread id when present). **NEW** = appeared in this run or the previous one
   *and* published within the last 1.5 days (`FRESH_DAYS`), so a newly added feed's older posts aren't NEW.
   The baseline run never marks anything new.
@@ -242,7 +271,8 @@ next build passes. No open issue means nothing to do. The workflow needs `permis
 ## 7. Known limitations
 - Values are estimates. FM's include credits at FM's valuations. Targeted or "as high as" offers vary by person
   (flagged as Targeted, and as variable in the data).
-- Spend and fee are blank for cards that aren't on DoC's list.
+- Spend and fee are blank for some cards only DoC lists. A DoC-only offer without a stated end date stays until DoC removes it.
+- Rakuten's card bonuses: the page can't show which amount a member will see.
 - Personal targeted offers (Amex Offers / Chase Offers in your own account) are not visible to scrapers (see §8).
 - GitHub cron can start runs late, sometimes by hours. Trigger manually with `gh workflow run cards.yml` if needed.
 - Node 20 deprecation warnings from `configure-pages`, `upload-pages-artifact` and `deploy-pages` are harmless. Bump them when newer majors exist.

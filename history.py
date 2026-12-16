@@ -6,6 +6,7 @@ Tracks:
   offers   card name -> value series      => "Value up" (vs the highest value seen before) and "New offer"
   rakuten  store slug -> rate series      => "Elevated" (above the usual/median rate), highest seen
   befrugal store slug -> rate series      => the same, for BeFrugal
+  cardbonus Rakuten card page -> amounts  => the same, for Rakuten's bonus on new cards
   news     link key -> first seen         => NEW badge (appeared since the previous run)
   bank     bonus link -> amount series    => "New" bank bonus and "Amount up"
   slugs    portal -> store name -> slug   => cache of resolved portal store pages (see cards.portal_rates)
@@ -56,7 +57,7 @@ def apply_offers(hist: dict, offers: list[dict]) -> None:
     for o in offers:
         key = o["name"]
         h = O.get(key)
-        v = o.get("value") or 0
+        v = o.get("base_value", o.get("value")) or 0  # without portal bonuses (cards.rank_offers)
         o["value_up"] = o["new_offer"] = False
         o["prev_best"] = None
         if h is None:

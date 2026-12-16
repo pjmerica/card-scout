@@ -150,9 +150,16 @@ function bindSearch(){
 }
 
 function renderOffers(main){
-  let list=DATA.offers.filter(o=>(state.cardType==='business')===!!o.business).filter(o=>matchQ(o.name+' '+o.offer));
+  // an offer whose stated last day has passed since this page was built is hidden (the next build drops it)
+  const today=new Date().toLocaleDateString('en-CA');
+  const days=iso=>Math.round((new Date(iso+'T12:00:00')-new Date(today+'T12:00:00'))/864e5);
+  let list=DATA.offers.filter(o=>(state.cardType==='business')===!!o.business&&!(o.expires&&o.expires<today)).filter(o=>matchQ(o.name+' '+o.offer));
   if(state.noFee) list=list.filter(o=>o.annual_fee===0||o.fee_waived);
-  if(state.reachable) list=list.filter(o=>o.spend&&o.spend<=5000);
+  if(state.reachable) list=list.filter(o=>o.spend&&(o.spend_full||o.spend)<=5000);
+  const spend=o=>!o.spend?'':'$'+o.spend.toLocaleString()+(o.months?` <small>/ ${o.months} mo</small>`:'')
+    +(o.spend_full?`<br><small>$${o.spend_full.toLocaleString()}${o.months_full?` / ${o.months_full} mo`:''} for the full bonus</small>`:'');
+  const ends=o=>!o.expires?'':`<br><span class="b ${days(o.expires)<=14?'warn':''}">Ends ${new Date(o.expires+'T12:00:00').toLocaleDateString([],{month:'short',day:'numeric'})}</span>`;
+  const portal=o=>!o.portal?'':`<br><a href="${esc(o.portal.url)}" target="_blank" rel="noopener" title="Apply through ${esc(o.portal.portal)} with your account set to pay cash (not Amex points). Amounts differ by member, and the app can show more.">+ ${o.portal.up_to?'up to ':''}$${o.portal.amount} through ${esc(o.portal.portal)}</a>${o.portal.elevated?' <span class="b good">Elevated</span>':''}`;
   const fee=o=>o.annual_fee==null?'':o.annual_fee===0?'$0':`$${o.annual_fee}${o.fee_waived?' <small>(waived yr 1)</small>':''}`;
   main.innerHTML=`<div class="controls">
       <input type="search" id="q" placeholder="Search cards or issuers…" value="${esc(state.q)}">
@@ -160,13 +167,13 @@ function renderOffers(main){
       <div class="seg"><button id="noFee" aria-pressed="${state.noFee}">No fee yr 1</button></div>
       <div class="seg"><button id="reach" aria-pressed="${state.reachable}">Min spend ≤ $5k</button></div>
     </div>
-    <p class="section-note">Ranked by estimated first-year value: the bonus plus usable credits, minus the annual fee. Frequent Miler's estimate is used where it exists, otherwise points × a conservative cents-per-point plus cash, minus the fee. Extra weight goes to cards on Doctor of Credit's best-offers list, elevated offers, offers worth more than before, shopping perks, and minimum spends a holiday budget can reach. Fee and spend come from Doctor of Credit and are blank for cards it doesn't list.</p>
+    <p class="section-note">Ranked by estimated first-year value: the bonus plus usable credits, minus the annual fee. Frequent Miler's estimate is used where it exists, otherwise points × a conservative cents-per-point plus cash, minus the fee. Extra weight goes to cards on Doctor of Credit's best-offers list, elevated offers, offers worth more than before, shopping perks, and minimum spends a holiday budget can reach. Spend, fee and end dates come from Frequent Miler's terms for the offer shown (Doctor of Credit's for cards only it lists). Offers past their stated end date are removed. "Through Rakuten" is extra cash for applying through Rakuten's page for that card with your Rakuten account set to pay cash, not Amex points; a fixed amount is counted in the value.</p>
     <div class="tblwrap"><table><thead><tr><th>#</th><th>Card</th><th>Offer</th><th class="n">1st-yr value</th><th class="n">Min spend</th><th class="n">Annual fee</th><th>Why it ranks</th></tr></thead><tbody>
     ${list.slice(0,state.limit).map((o,n)=>`<tr><td class="n">${n+1}</td>
       <td><a href="${esc(o.link)}" target="_blank" rel="noopener"><b>${esc(o.name)}</b></a><br>
         ${o.value_up?'<span class="b good">Value up</span> ':''}${o.new_offer?'<span class="b new">New</span> ':''}${o.elevated?'<span class="b good">Elevated</span> ':''}${o.doc_pick?'<span class="b acc">DoC pick</span> ':''}${o.targeted?'<span class="b warn">Targeted</span> ':''}${o.clothing_perk?'<span class="b">Shopping perk</span>':''}</td>
-      <td>${esc(o.offer)}</td><td class="n"><b>${o.value?'$'+o.value.toLocaleString():''}</b>${o.value_is_estimate&&o.value?' <small>est.</small>':''}</td>
-      <td class="n">${o.spend?'$'+o.spend.toLocaleString()+(o.months?` <small>/ ${o.months} mo</small>`:''):''}</td><td class="n">${fee(o)}</td>
+      <td title="${esc(o.terms||'')}">${esc(o.offer)}${portal(o)}${ends(o)}</td><td class="n"><b>${o.value?'$'+o.value.toLocaleString():''}</b>${o.value_is_estimate&&o.value?' <small>est.</small>':''}${o.portal&&!o.portal.up_to?`<br><small>incl. $${o.portal.amount} ${esc(o.portal.portal)}</small>`:''}</td>
+      <td class="n">${spend(o)}</td><td class="n">${fee(o)}</td>
       <td><small>${esc(o.reasons.slice(1).join(' · '))}</small>${o.details?`<br><small title="${esc(o.details)}">Credits: ${esc(o.details.slice(0,120))}${o.details.length>120?'…':''}</small>`:''}</td></tr>`).join('')||'<tr><td colspan="7" class="empty">No cards match.</td></tr>'}
     </tbody></table></div>
     ${list.length>state.limit?`<button class="more" id="more">Show more (${list.length-state.limit} left)</button>`:''}`;
@@ -279,9 +286,11 @@ function renderPlaybook(main){
 }
 function renderHow(main){
   const M=[
-    ['Sign-up offer value','Frequent Miler\'s first-year value estimate where available: bonus at their point valuations, plus credits at a realistic value, minus the fee. Otherwise: points × a conservative cents-per-point by currency, plus cash, minus a first-year fee that isn\'t waived.'],
-    ['Offer score','Value ÷ 40 (capped at 70), +15 if on Doctor of Credit\'s best-offers list, +10 elevated, +10 if the value is above the best Card Scout has seen before, +4 new offer, +6 shopping perk (Lululemon or Saks credits, purchase protection…), +6 if the minimum spend is $4k or less, −10 if it\'s $15k or more, −4 targeted.'],
+    ['Sign-up offer value','Frequent Miler\'s first-year value estimate where available: bonus at their point valuations, plus credits at a realistic value, minus the fee. Otherwise: points × a conservative cents-per-point by currency, plus cash, minus a first-year fee that isn\'t waived. Rakuten\'s extra cash for a card is added when it\'s a fixed amount ("up to" amounts are shown but not counted).'],
+    ['Spend, fee and end date','Read from Frequent Miler\'s terms for the offer shown; Doctor of Credit\'s are used only for cards Frequent Miler doesn\'t list. When the headline bonus has tiers, both spends are shown. An offer is removed the day after its stated end date.'],
+    ['Offer score','Value ÷ 40 (capped at 70), +15 if on Doctor of Credit\'s best-offers list, +10 elevated (Doctor of Credit says so, or Frequent Miler lists a limited-time offer with no better recent one), (neither can add more than the value part, or 5 if that\'s higher), +10 if the value is above the best Card Scout has seen before, +4 new offer, +6 shopping perk (Lululemon or Saks credits, purchase protection…), +6 if the spend for the full bonus is $4k or less, −10 if it\'s $15k or more, −4 targeted.'],
     ['News score','A bonus value read from the title (points × 1.2¢ or cash; award redemptions excluded), "hot" words (elevated, card-linked offers, portals, 5% categories, protections), a clothing or department store named, comments and votes, and multiple sources. A dead or expired post scores −30. Scores halve every 10 days.'],
+    ['Rakuten card bonuses','Rakuten\'s own page for each card, read signed out. Members can see other amounts, and the app often shows more. Your Rakuten account must be set to pay cash, not Amex points.'],
     ['Cash back','Rakuten and BeFrugal store pages are found from the store name and checked against the page title, which carries the rate. Rates are tracked between runs: "Elevated" means above that store\'s usual (median) rate.'],
     ['Transfer bonuses','Frequent Miler\'s table of current and upcoming transfer bonuses. Each is compared with Frequent Miler\'s record of past bonuses for the same pair (since 2017): biggest ever, ties the best, or first time.'],
     ['Bank bonuses','Doctor of Credit\'s best bank account bonuses, in its order. Direct deposit, credit check, card funding and states are read from each entry. "New" means it appeared since the previous check; "Up" means the amount is above the highest Card Scout has seen for it.'],
