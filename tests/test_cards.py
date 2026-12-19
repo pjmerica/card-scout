@@ -44,6 +44,22 @@ def test_card_linked_offer_at_clothing_store_ranks_higher():
     assert a.score > b.score and a.card_category == "Shopping & Card-Linked Offers" and "Nordstrom" in a.retailers
 
 
+def test_news_categories_from_real_titles():
+    for title, cat in {
+        "[Targeted] Bank of America $1,000 Savings Bonus": "Bank & Brokerage Bonuses",  # "Targeted" isn't the store Target
+        "CIT Bank .85% APY Boost For 6 Months – New & Existing Customers (Code BOOST60) [4.6% Total APY]": "Bank & Brokerage Bonuses",
+        "Alliant Credit Union $100-$350 Checking Bonus": "Bank & Brokerage Bonuses",
+        "World of Hyatt Credit Card welcome offer: Up to 45K bonus points": "Sign-up Bonuses",
+        "(Repost) Citi Strata Elite Signup Bonus: 75,000 Points + $300 Rakuten Cashback": "Sign-up Bonuses",
+        "Hilton American Express card offers worth up to 200,000 bonus points": "Sign-up Bonuses",
+        "ShopBack Shopping Portal $30 Signup Bonus & More Deals": "Shopping & Card-Linked Offers",
+        "Target Circle Card: $50 off $50": "Shopping & Card-Linked Offers",
+        "Q1 2027 5% Quarterly Categories: Activate Now": "Shopping & Card-Linked Offers",
+        "Amex Offers: Spend $100 at Nordstrom, get $20 back": "Shopping & Card-Linked Offers",
+    }.items():
+        assert item(title).card_category == cat, (title, item(title).card_category)
+
+
 def test_american_express_is_not_the_store_express():
     it = item("Amex Offers: NJ Transit $8 off $40 (works at EWR)")
     assert not it.retailers and not any("department store" in r for r in it.reasons)
