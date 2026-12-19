@@ -23,6 +23,14 @@ from models import NOW, Item
 
 DEFAULT_URL = "https://pjmerica.github.io/card-scout/history.json"
 KEEP_DAYS = 45
+# How long a badge stays. Until 2026-12-19 "Value up" and "Up from $X" lasted one build (about 4 hours), because the
+# next build already counted the new amount as seen before.
+BADGE_DAYS = 7       # Value up, New offer, New / Up bank bonus
+NEWS_NEW_HOURS = 24  # NEW on a post
+
+
+def _within(iso: str, **ago) -> bool:
+    return bool(iso) and iso >= (NOW - timedelta(**ago)).isoformat()
 
 
 def load(local: Path) -> dict:
@@ -52,28 +60,25 @@ def _is_baseline(hist: dict) -> bool:
 
 
 def apply_offers(hist: dict, offers: list[dict]) -> None:
+    """New offer: first seen in the last BADGE_DAYS, after the baseline run. Value up: the current value started in the
+    last BADGE_DAYS and beats everything seen before it by 10% and $50."""
     O = hist["offers"]
     baseline = _is_baseline(hist)
+    since = hist.setdefault("baseline", hist["runs"][0] if hist["runs"] else NOW.isoformat())
     for o in offers:
         key = o["name"]
-        h = O.get(key)
         v = o.get("base_value", o.get("value")) or 0  # without portal bonuses (cards.rank_offers)
-        o["value_up"] = o["new_offer"] = False
-        o["prev_best"] = None
-        if h is None:
-            O[key] = {"first": NOW.isoformat(), "values": [[NOW.isoformat(), v]], "offer": o.get("offer", "")}
-            o["new_offer"] = not baseline
-            continue
+        h = O.setdefault(key, {"first": NOW.isoformat(), "values": []})
         series = h["values"]
-        prev_best = max((x for _, x in series), default=0)
-        if v and prev_best and v >= prev_best * 1.10 and v - prev_best >= 50:
-            o["value_up"] = True
-            o["prev_best"] = prev_best
         if not series or series[-1][1] != v:
             series.append([NOW.isoformat(), v])
-        h["values"] = series[-60:]
-        h["offer"] = o.get("offer", "")
-        h["last"] = NOW.isoformat()
+        h["values"] = series = series[-60:]
+        h["offer"], h["last"] = o.get("offer", ""), NOW.isoformat()
+        prev_best = max((x for _, x in series[:-1]), default=0)
+        o["value_up"] = bool(prev_best and v >= prev_best * 1.10 and v - prev_best >= 50
+                             and _within(series[-1][0], days=BADGE_DAYS))
+        o["prev_best"] = prev_best if o["value_up"] else None
+        o["new_offer"] = not baseline and h["first"] > since and _within(h["first"], days=BADGE_DAYS)
 
 
 def apply_rakuten(hist: dict, rates: list[dict]) -> None:
@@ -100,45 +105,36 @@ FRESH_DAYS = 1.5  # a post first seen now but published earlier (a newly added f
 def apply_news(hist: dict, items: list[Item]) -> None:
     N = hist["news"]
     baseline = _is_baseline(hist)
-    prev = hist["runs"][-1] if hist["runs"] else ""
+    since = hist["runs"][0] if hist["runs"] else ""
     for it in items:
         k = f"sd:{it.thread_id}" if it.thread_id else normalize_link(it.link)[:200]
-        h = N.get(k)
+        h = N.setdefault(k, {"first": NOW.isoformat()})
+        h["last"] = NOW.isoformat()
         fresh = not it.published or it.age_days <= FRESH_DAYS
-        if h is None:
-            N[k] = {"first": NOW.isoformat(), "last": NOW.isoformat()}
-            it.is_new = not baseline and fresh
-        else:
-            it.is_new = fresh and len(hist["runs"]) >= 2 and h["first"] >= prev and h["first"] != hist["runs"][0]
-            h["last"] = NOW.isoformat()
+        it.is_new = not baseline and fresh and h["first"] != since and _within(h["first"], hours=NEWS_NEW_HOURS)
 
 
 def apply_bank(hist: dict, bonuses: list[dict]) -> None:
-    """New bank bonus (first seen after the baseline run) and amount up (above the best amount seen before)."""
+    """New bank bonus (first seen in the last BADGE_DAYS, after the first run that tracked bank bonuses) and amount up
+    (raised above the best amount seen before, in the last BADGE_DAYS)."""
     B = hist.setdefault("bank", {})
-    baseline = _is_baseline(hist) or not B  # the first run that tracks bank bonuses is their baseline
+    since = hist.setdefault("bank_baseline", min((h["first"] for h in B.values()), default=NOW.isoformat()))
     seen: dict[str, int] = {}
     for b in bonuses:
         # one Doctor of Credit post can cover several entries (a bank listed twice, sister offers): the 2nd gets "#2"
         base = normalize_link(b["link"])[:200] if b.get("link") else b["name"]
         seen[base] = seen.get(base, 0) + 1
         key = base if seen[base] == 1 else f"{base}#{seen[base]}"
-        h = B.get(key)
         amt = b.get("amount") or 0
-        b["is_new"] = b["amount_up"] = False
-        b["prev_amount"] = None
-        if h is None:
-            B[key] = {"first": NOW.isoformat(), "last": NOW.isoformat(), "amounts": [amt]}
-            b["is_new"] = not baseline
-            continue
-        prev = max(h["amounts"] or [0])
-        if amt and prev and amt > prev:
-            b["amount_up"], b["prev_amount"] = True, prev
+        h = B.setdefault(key, {"first": NOW.isoformat(), "amounts": [amt]})
         if h["amounts"][-1:] != [amt]:
             h["amounts"] = (h["amounts"] + [amt])[-30:]
+            h["changed"] = NOW.isoformat()
         h["last"] = NOW.isoformat()
-        # NEW for this run and the next, like news; never for bonuses already there on the baseline run
-        b["is_new"] = bool(hist["runs"]) and h["first"] >= hist["runs"][-1] and h["first"] != hist["runs"][0]
+        prev = max(h["amounts"][:-1], default=0)
+        b["amount_up"] = bool(amt and prev and amt > prev and _within(h.get("changed", ""), days=BADGE_DAYS))
+        b["prev_amount"] = prev if b["amount_up"] else None
+        b["is_new"] = h["first"] > since and _within(h["first"], days=BADGE_DAYS)
 
 
 def save(hist: dict, path: Path) -> None:

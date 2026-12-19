@@ -201,7 +201,7 @@ function renderNews(main){
   if(state.cats.size) list=list.filter(i=>state.cats.has(i.card_category));
   if(state.newOnly) list=list.filter(i=>i.is_new);
   main.innerHTML=`<div class="controls"><input type="search" id="q" placeholder="Search news, issuers, stores…" value="${esc(state.q)}">
-      <div class="seg"><button id="newBtn" aria-pressed="${state.newOnly}">New since last check</button></div></div>
+      <div class="seg"><button id="newBtn" aria-pressed="${state.newOnly}">New in the last day</button></div></div>
     <div class="chips">${NEWS_CATS.map(c=>`<button class="chip ${state.cats.has(c)?'on':''}" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div>
     <p class="section-note">From Doctor of Credit, The Points Guy, One Mile at a Time, Frequent Miler, Miles to Memories, US Credit Card Guide and more, plus Slickdeals card-offer searches. Card-linked offers and portal deals at clothing and department stores rank higher. Showing ${Math.min(list.length,state.limit)} of ${list.length}.</p>
     ${list.length?`<div class="grid">${list.slice(0,state.limit).map(newsHTML).join('')}</div>`:'<div class="empty">Nothing matches.</div>'}
@@ -293,8 +293,8 @@ function renderHow(main){
     ['Rakuten card bonuses','Rakuten\'s own page for each card, read signed out. Members can see other amounts, and the app often shows more. Your Rakuten account must be set to pay cash, not Amex points.'],
     ['Cash back','Rakuten and BeFrugal store pages are found from the store name and checked against the page title, which carries the rate. Rates are tracked between runs: "Elevated" means above that store\'s usual (median) rate.'],
     ['Transfer bonuses','Frequent Miler\'s table of current and upcoming transfer bonuses. Each is compared with Frequent Miler\'s record of past bonuses for the same pair (since 2017): biggest ever, ties the best, or first time.'],
-    ['Bank bonuses','Doctor of Credit\'s best bank account bonuses, in its order. Direct deposit, credit check, card funding and states are read from each entry. "New" means it appeared since the previous check; "Up" means the amount is above the highest Card Scout has seen for it.'],
-    ['Memory','Each run reads the previous run\'s history.json from this site. That gives value-up and new offers, elevated rates, new bank bonuses and NEW news.'],
+    ['Bank bonuses','Doctor of Credit\'s best bank account bonuses, in its order. Direct deposit, credit check, card funding and states are read from each entry. "New" means it appeared in the last 7 days; "Up" means the amount was raised in the last 7 days above the highest Card Scout had seen for it.'],
+    ['Memory','Each run reads the previous run\'s history.json from this site. That gives value-up and new offers, elevated rates, new bank bonuses and NEW news. Offer and bank badges stay for 7 days, NEW on a post for 24 hours.'],
   ];
   const s=[...DATA.sources].sort((a,b)=>b.ok-a.ok||b.count-a.count);
   main.innerHTML=`<h2>How the ranking works</h2><div class="method">${M.map(([t,p])=>`<div><h3>${esc(t)}</h3><p>${esc(p)}</p></div>`).join('')}</div>

@@ -242,15 +242,16 @@ next build passes. No open issue means nothing to do. The workflow needs `permis
 - At start, in CI, it downloads `https://pjmerica.github.io/card-scout/history.json` (the previous deploy's copy).
   Locally it reads `site/history.json`. Override with the `HISTORY_URL` env var. Nothing is committed.
 - `offers`: per card name, a series of values. **Value up** = at least 10% *and* at least $50 above the best value seen before.
-  **New offer** = a card name first seen after the baseline run.
+  **New offer** = a card name first seen after the baseline run. Both badges stay for 7 days (`BADGE_DAYS`); until
+  2026-12-19 Value up lasted one build, because the next one already counted the new value as seen before.
 - `rakuten`, `befrugal`: per slug, a rate series. **Elevated** = above the median of the series. **Highest seen** = its max.
   The page shows "usual" / "high" only when they differ from the current rate.
 - `cardbonus`: the same rate series for Rakuten's card bonuses (amounts in dollars).
-- `news`: first-seen per link (Slickdeals thread id when present). **NEW** = appeared in this run or the previous one
+- `news`: first-seen per link (Slickdeals thread id when present). **NEW** = first seen in the last 24 hours (`NEWS_NEW_HOURS`)
   *and* published within the last 1.5 days (`FRESH_DAYS`), so a newly added feed's older posts aren't NEW.
   The baseline run never marks anything new.
 - `bank`: per DoC post link (`link#2` for a post's 2nd entry), the amounts seen. **New** = first seen after the bank
-  baseline (the first run that tracked bank bonuses, 2026-12-07); **Up from $X** = above the highest amount seen.
+  baseline (the first run that tracked bank bonuses, 2026-12-07); **Up from $X** = raised above the highest amount seen. Both stay for 7 days.
 - `slugs`: the portal store-page cache (§4, cash-back portals).
 - If the live site is down or the file is missing, the run starts a fresh history (`runs_tracked` resets to 0).
   Signals return after two runs.

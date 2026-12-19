@@ -256,9 +256,38 @@ def test_offer_history_value_up_and_new():
     history.apply_offers(h, o)
     assert not o[0]["new_offer"]  # baseline run
     h["runs"].append((NOW - datetime.timedelta(hours=4)).isoformat())
+    h["baseline"] = h["runs"][0]  # NOW is fixed in a test; a real second run is later than the first
     o2 = [{"name": "Card A", "value": 1300, "offer": "80K"}, {"name": "Card B", "value": 500, "offer": "$500"}]
     history.apply_offers(h, o2)
     assert o2[0]["value_up"] and o2[0]["prev_best"] == 1000 and o2[1]["new_offer"]
+
+
+def test_badges_outlast_one_build_and_then_expire():
+    ago = lambda **k: (NOW - datetime.timedelta(**k)).isoformat()  # noqa: E731
+    run = lambda h, v: history.apply_offers(h, [o := {"name": "A", "value": v}]) or o  # noqa: E731
+    seen = lambda up: {"offers": {"A": {"first": ago(days=30), "values": [[ago(days=30), 1000], [up, 1300]]}},  # noqa: E731
+                       "rakuten": {}, "news": {}, "runs": [ago(days=30), ago(hours=4)]}
+    o = run(seen(ago(days=2)), 1300)
+    assert o["value_up"] and o["prev_best"] == 1000, "still up two days and several builds later"
+    assert not run(seen(ago(days=9)), 1300)["value_up"], "old news after a week"
+    assert not run(seen(ago(days=2)), 1200)["value_up"], "it came back down"
+    h = seen(ago(days=2))
+    h["offers"]["A"]["first"] = ago(days=3)
+    assert run(h, 1300)["new_offer"]
+    h = {"offers": {}, "rakuten": {}, "news": {}, "runs": [ago(days=30)],
+         "bank": {"https://doc/c": {"first": ago(days=20), "amounts": [900]}}}
+    history.apply_bank(h, [b := {"name": "C", "link": "https://doc/c", "amount": 1000}])
+    assert b["amount_up"] and b["prev_amount"] == 900
+    history.apply_bank(h, [b := {"name": "C", "link": "https://doc/c", "amount": 1000}])
+    assert b["amount_up"] and b["prev_amount"] == 900, "the next build keeps it"
+    h["bank"]["https://doc/c"]["changed"] = ago(days=8)
+    history.apply_bank(h, [b := {"name": "C", "link": "https://doc/c", "amount": 1000}])
+    assert not b["amount_up"]
+    n = {"offers": {}, "rakuten": {}, "news": {"https://x/a": {"first": ago(hours=10), "last": ago(hours=4)}},
+         "runs": [ago(days=30), ago(hours=4)]}
+    it = Item(title="t", link="https://x/a", source="S", published="x", age_days=0.5)
+    history.apply_news(n, [it])
+    assert it.is_new, "first seen two builds ago, still within a day"
 
 
 def test_rakuten_elevated():
@@ -478,6 +507,7 @@ def test_bank_history_new_and_amount_up():
     assert not b1[0]["is_new"], "nothing is new on the baseline run"
     h["runs"].append((NOW - datetime.timedelta(hours=8)).isoformat())
     h["bank"]["https://doc/chase"]["first"] = h["runs"][0]
+    h["bank_baseline"] = h["runs"][0]
     b2 = [{"name": "Chase $1,000", "link": "https://doc/chase", "amount": 1000},
           {"name": "SoFi $300", "link": "https://doc/sofi", "amount": 300}]
     history.apply_bank(h, b2)

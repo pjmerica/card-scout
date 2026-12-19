@@ -193,7 +193,7 @@ def apply_offer_history_signals(offers: list[dict]) -> None:
             o["reasons"].insert(1, f"Value up from ${o['prev_best']:,} (best seen before)")
         if o.get("new_offer"):
             o["score"] = round(o["score"] + 4, 1)
-            o["reasons"].insert(1, "New offer since the last check")
+            o["reasons"].insert(1, "New offer this week")
     offers.sort(key=lambda x: -x["score"])
 
 
