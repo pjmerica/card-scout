@@ -133,6 +133,11 @@ def _child_text(node, *names) -> str:
 SD_THREAD = re.compile(r"slickdeals\.net/f/(\d+)")
 
 
+def is_feed(content: bytes) -> bool:
+    """An RSS or Atom document, as opposed to a maintenance or block page sent with a normal status."""
+    return bool(re.search(rb"<(?:rss|feed|rdf:RDF)[\s>]", content[:4000], re.I))
+
+
 def parse_feed(content: bytes, source: str, kind: str, boost: float) -> list[Item]:
     soup = BeautifulSoup(content, "xml")
     entries = soup.find_all("item") or soup.find_all("entry")

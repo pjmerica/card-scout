@@ -45,7 +45,7 @@ import changes
 import config as C
 import history
 import news
-from feeds import clean_text, fetch, parse_feed
+from feeds import clean_text, fetch, is_feed, parse_feed
 from models import NOW, Item
 
 HERE = Path(__file__).resolve().parent
@@ -104,7 +104,7 @@ def gather_news() -> tuple[list[Item], list[dict]]:
     def run(job):
         url, name, boost = job
         raw = fetch(url)
-        if raw is None:
+        if raw is None or not is_feed(raw):  # an empty search result is still a feed; a maintenance page isn't
             return name, url, None
         try:
             return name, url, parse_feed(raw, name, "card", boost)

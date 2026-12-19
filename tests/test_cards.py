@@ -11,6 +11,7 @@ import bonuses  # noqa: E402
 import card_scout  # noqa: E402
 import cards  # noqa: E402
 import changes  # noqa: E402
+import feeds  # noqa: E402
 import history  # noqa: E402
 import news  # noqa: E402
 from models import NOW, Item  # noqa: E402
@@ -425,6 +426,12 @@ def test_feed_of_changes():
     assert [e.find("a:link", ns).get("href") for e in entries] == ["https://x/?a=1&b=2", "https://site/#changes", "https://site/#changes"]
     ids = [e.find("a:id", ns).text for e in entries]
     assert len(set(ids)) == 3 and ids == [e.find("a:id", ns).text for e in ET.fromstring(changes.feed(ev, "https://site/").encode()).findall("a:entry", ns)]
+
+
+def test_maintenance_page_is_not_a_feed():
+    assert not feeds.is_feed(b"<!DOCTYPE html><html><head><title>Site is offline</title></head></html>")
+    assert feeds.is_feed(b'<?xml version="1.0"?>\n<rss version="2.0"><channel></channel></rss>'), "no results is fine"
+    assert feeds.is_feed(b'<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"></feed>')
 
 
 def test_csv_cells():
