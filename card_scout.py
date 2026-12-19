@@ -16,7 +16,7 @@ Pipeline
   2. Rank     offers by first-year value model (cards.py); news by explainable score (news.py)
   3. Remember compare with the previous run (history.py): value-up / new offers, elevated rates, NEW news,
               new bank bonuses; also caches the portals' store pages
-  4. Publish  site/index.html, cards.json, offers.csv, feed.xml, history.json
+  4. Publish  site/index.html, cards.json, one CSV per tab, feed.xml, history.json
 
 Usage:
     python card_scout.py            # full run
@@ -199,6 +199,20 @@ def apply_offer_history_signals(offers: list[dict]) -> None:
     offers.sort(key=lambda x: -x["score"])
 
 
+def csv_cell(v):
+    """Lists as "a; b". Scraped text that a spreadsheet would run as a formula gets a leading apostrophe."""
+    if isinstance(v, (list, tuple)):
+        v = "; ".join(str(x) for x in v)
+    return "'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r") else v
+
+
+def write_csv(name: str, cols: list[str], rows: list[dict]) -> None:
+    with open(SITE / name, "w", newline="", encoding="utf-8-sig") as f:  # -sig: Excel reads it as UTF-8
+        w = csv.writer(f)
+        w.writerow(cols)
+        w.writerows([csv_cell(r.get(c)) for c in cols] for r in rows)
+
+
 def page_json(data: dict) -> str:
     """JSON that is safe inside <script>: with no "<" left, a scraped title can't close the script or open a comment."""
     return json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
@@ -241,11 +255,16 @@ def write_outputs(offers, rates, items, status, hist, extra=None) -> Path:
     (SITE / "cards.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     cols = ["score", "name", "issuer", "business", "offer", "value", "value_is_estimate", "spend", "months", "spend_full", "annual_fee",
             "fee_waived", "expires", "doc_pick", "elevated", "value_up", "new_offer", "targeted", "clothing_perk", "reasons", "link"]
-    with open(SITE / "offers.csv", "w", newline="", encoding="utf-8-sig") as f:
-        w = csv.writer(f)
-        w.writerow(cols)
-        for o in offers:
-            w.writerow(["; ".join(o.get(c) or []) if c == "reasons" else o.get(c) for c in cols])
+    write_csv("offers.csv", cols, offers)
+    write_csv("changes.csv", ["date", "kind", "what", "name", "was", "now", "detail", "link"], data["changes"])
+    write_csv("bank.csv", ["rank", "name", "section", "amount", "dd_required", "dd", "pull", "funding", "states", "nationwide", "expires",
+                           "is_new", "amount_up", "note", "link", "offer_link"], bank)
+    write_csv("transfers.csv", ["from", "to", "pct", "up_to", "start", "end", "past_best", "past_best_end", "past_count", "record", "reasons", "link"],
+              transfers)
+    write_csv("cashback.csv", ["store", "best", "best_pct", "rakuten", "rakuten_usual", "rakuten_high", "befrugal", "befrugal_usual", "befrugal_high"],
+              [{"store": p["store"], "best": p["best"], "best_pct": p["best_pct"]}
+               | {f"{k}{suffix}": (p.get(k) or {}).get(field) for k in ("rakuten", "befrugal")
+                  for suffix, field in (("", "rate"), ("_usual", "usual"), ("_high", "max_seen"))} for p in portals])
     (SITE / "feed.xml").write_text(changes.feed(data["changes"], SITE_URL), encoding="utf-8")
     page = TEMPLATE.read_text(encoding="utf-8").replace(
         "/*__DATA__*/null", page_json(data))

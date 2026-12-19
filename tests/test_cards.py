@@ -417,6 +417,11 @@ def test_feed_of_changes():
     assert len(set(ids)) == 3 and ids == [e.find("a:id", ns).text for e in ET.fromstring(changes.feed(ev, "https://site/").encode()).findall("a:entry", ns)]
 
 
+def test_csv_cells():
+    assert card_scout.csv_cell('=HYPERLINK("http://x")') == '\'=HYPERLINK("http://x")' and card_scout.csv_cell("-5% off") == "'-5% off"
+    assert card_scout.csv_cell(-45) == -45 and card_scout.csv_cell(["MI", "OH"]) == "MI; OH" and card_scout.csv_cell(None) is None
+
+
 def test_rakuten_elevated():
     h = {"offers": {}, "rakuten": {"macys": {"rates": [["2026-11-01T00:00:00+00:00", 2.0], ["2026-11-02T00:00:00+00:00", 2.0]]}},
          "news": {}, "runs": ["x"]}

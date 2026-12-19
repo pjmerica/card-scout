@@ -30,7 +30,7 @@ python card_scout.py --open          # or double-click run_card_scout.bat
 python tests/test_cards.py && node tests/smoke.js site/index.html
 ```
 
-Output: `site/index.html`, `site/cards.json`, `site/offers.csv`, `site/history.json` (`site/` is gitignored; CI builds it).
+Output in `site/`: `index.html`, `cards.json`, `offers.csv`, `changes.csv`, `cashback.csv`, `transfers.csv`, `bank.csv`, `feed.xml` (Atom feed of changes), `history.json` (`site/` is gitignored; CI builds it).
 
 Sources: Frequent Miler (card offers, transfer bonuses), Doctor of Credit (card offers, bank bonuses, news), Rakuten,
 BeFrugal, about 20 card and points blogs, and Slickdeals searches. The full list, with what each one breaks on, is in
