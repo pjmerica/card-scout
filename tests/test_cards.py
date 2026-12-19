@@ -1,10 +1,12 @@
 """Regression tests for Card Scout's logic. Run: python tests/test_cards.py"""
 import datetime
+import json
 import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+import card_scout  # noqa: E402
 import cards  # noqa: E402
 import history  # noqa: E402
 import news  # noqa: E402
@@ -422,6 +424,26 @@ def test_portal_layout_change_does_not_mark_stores_as_gone():
         assert len(r) == 11 and cache["Storeaa"]["slug"] == "" and cache["Storebb"]["slug"] == "storebb"
     finally:
         cards.fetch_head_status = orig
+
+
+def test_push_builds_reuse_fresh_portal_rates():
+    ago = lambda m: (NOW - datetime.timedelta(minutes=m)).isoformat()  # noqa: E731
+    live = {"portals_read": {"rakuten": ago(30), "befrugal": ago(200)}, "rakuten": [{"slug": "gap"}], "befrugal": [{"slug": "gap"}]}
+    orig, env = card_scout.fetch, os.environ.pop("REUSE_PORTAL_MIN", None)
+    try:
+        card_scout.fetch = lambda *a, **k: json.dumps(live)
+        assert card_scout.recent_portal_rates() == {}, "only when asked (scheduled builds always read)"
+        os.environ["REUSE_PORTAL_MIN"] = "90"
+        assert card_scout.recent_portal_rates() == {"rakuten": (live["portals_read"]["rakuten"], [{"slug": "gap"}])}
+        live["rakuten"] = []  # nothing was read last time: read again
+        assert card_scout.recent_portal_rates() == {}
+        card_scout.fetch = lambda *a, **k: None
+        assert card_scout.recent_portal_rates() == {}
+    finally:
+        card_scout.fetch = orig
+        os.environ.pop("REUSE_PORTAL_MIN", None)
+        if env is not None:
+            os.environ["REUSE_PORTAL_MIN"] = env
 
 
 def test_compare_portals_picks_best():

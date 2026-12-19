@@ -51,6 +51,7 @@ HERE = Path(__file__).resolve().parent
 SITE = HERE / "site"
 TEMPLATE = HERE / "template.html"
 DEAL_SCOUT_URL = "https://pjmerica.github.io/deal-scout/"
+LIVE_DATA_URL = "https://pjmerica.github.io/card-scout/cards.json"
 
 
 def reddit_items() -> list[Item]:
@@ -140,13 +141,34 @@ def gather_offers(hist: dict) -> tuple[list[dict], list[dict]]:
     ]
 
 
-def gather_portal(portal: str, cache: dict) -> tuple[list[dict], list[dict]]:
-    rates = cards.portal_rates(portal, cache=cache)
+def recent_portal_rates() -> dict[str, tuple[str, list[dict]]]:
+    """Portal -> (when read, rates) from the live site, for portals read less than REUSE_PORTAL_MIN minutes ago.
+    CI sets that for builds started by a push: a page change shouldn't re-read 250 store pages that were just read.
+    The time is when the portal was really read, so a string of pushes can't keep old rates alive."""
+    minutes = float(os.environ.get("REUSE_PORTAL_MIN") or 0)
+    raw = fetch(LIVE_DATA_URL, retries=1) if minutes else None
+    try:
+        data = json.loads(raw) if raw else {}
+    except ValueError:
+        data = {}
+    out = {}
+    for portal, read in (data.get("portals_read") or {}).items():
+        rates = data.get(portal) or []
+        if rates and (NOW - datetime.fromisoformat(read)).total_seconds() < minutes * 60:
+            out[portal] = (read, rates)
+    return out
+
+
+def gather_portal(portal: str, cache: dict, recent: tuple[str, list[dict]] | None = None) -> tuple[list[dict], list[dict], str]:
+    """(rates, source status, when the rates were read)"""
+    read, rates = recent or (NOW.isoformat(), None)
+    if rates is None:
+        rates = cards.portal_rates(portal, cache=cache)
     label = cards.PORTALS[portal]["label"]
-    print(f"  {portal}: {len(rates)} store rates")
+    print(f"  {portal}: {len(rates)} store rates" + (f" (reused, read {read[:16]} UTC)" if recent else ""))
     home = {"rakuten": "https://www.rakuten.com/stores/all", "befrugal": "https://www.befrugal.com/coupons/stores/"}[portal]
     return rates, [{"name": f"{label} cash-back rates", "url": home, "kind": "cash back", "ok": bool(rates),
-                    "count": len(rates)}]
+                    "count": len(rates)}], read
 
 
 def gather_transfers() -> tuple[list[dict], list[dict]]:
@@ -196,6 +218,7 @@ def write_outputs(offers, rates, items, status, hist, extra=None) -> Path:
         "rakuten": rates,  # Deal Scout reads this list (HANDOFF 4b): keep its fields
         "befrugal": extra.get("befrugal", []),
         "portals": portals,
+        "portals_read": extra.get("portals_read", {}),
         "transfers": transfers,
         "bank": bank,
         "news": [{k: v for k, v in asdict(i).items() if k not in ("boost", "feed_tags", "thread_id", "price",
@@ -232,15 +255,15 @@ def main() -> int:
     hist = history.load(SITE / "history.json")
     print(f"History: {len(hist['offers'])} offers, {len(hist['rakuten'])} Rakuten stores, {len(hist['runs'])} runs")
     print("Gathering…")
-    slugs = hist["slugs"]
+    slugs, recent = hist["slugs"], recent_portal_rates()
     with cf.ThreadPoolExecutor(max_workers=6) as ex:
         fo, fn = ex.submit(gather_offers, hist), ex.submit(gather_news)
-        fr = ex.submit(gather_portal, "rakuten", slugs.setdefault("rakuten", {}))
-        fb = ex.submit(gather_portal, "befrugal", slugs.setdefault("befrugal", {}))
+        fr = ex.submit(gather_portal, "rakuten", slugs.setdefault("rakuten", {}), recent.get("rakuten"))
+        fb = ex.submit(gather_portal, "befrugal", slugs.setdefault("befrugal", {}), recent.get("befrugal"))
         ft, fk = ex.submit(gather_transfers), ex.submit(gather_bank)
         offers, st_o = fo.result()
-        rates, st_r = fr.result()
-        bf, st_b = fb.result()
+        rates, st_r, read_r = fr.result()
+        bf, st_b, read_b = fb.result()
         transfers, st_t = ft.result()
         bank, st_k = fk.result()
         raw, st_n = fn.result()
@@ -254,7 +277,8 @@ def main() -> int:
     history.apply_news(hist, items)
     portals = cards.compare_portals({"rakuten": rates, "befrugal": bf})
     out = write_outputs(offers, rates, items, status, hist,
-                        {"befrugal": bf, "portals": portals, "transfers": transfers, "bank": bank})
+                        {"befrugal": bf, "portals": portals, "transfers": transfers, "bank": bank,
+                         "portals_read": {"rakuten": read_r, "befrugal": read_b}})
 
     print(f"\nDone in {time.time() - t0:.0f}s: {len(offers)} offers, {len(rates)} Rakuten + {len(bf)} BeFrugal rates, "
           f"{len(transfers)} transfer bonuses, {len(bank)} bank bonuses, {len(items)} news posts")

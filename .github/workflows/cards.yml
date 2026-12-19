@@ -59,6 +59,8 @@ jobs:
         env:
           REDDIT_CLIENT_ID: ${{ secrets.REDDIT_CLIENT_ID }}
           REDDIT_CLIENT_SECRET: ${{ secrets.REDDIT_CLIENT_SECRET }}
+          # a build started by a push reuses store rates read in the last 90 minutes (card_scout.recent_portal_rates)
+          REUSE_PORTAL_MIN: ${{ github.event_name == 'push' && '90' || '' }}
         run: python card_scout.py | tee scrape.log
       - name: Page smoke test (every tab and control against the fresh data)
         id: smoke
