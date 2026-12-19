@@ -128,7 +128,7 @@ The script also reconfigures stdout itself. `py -I` (isolated) ignores `PYTHONIO
 - `offers[].portal` carries it. It is kept out of `rakuten[]` and `portals[]`, which Deal Scout reads (§4b).
 
 ### Cash-back portals: `cards.portal_rates()` (Rakuten, BeFrugal)
-Both portals put the store's rate in the page `<title>`, so only the first chunk of each store page is read.
+BeFrugal puts the store's rate in the page `<title>`, so only the first chunk of each store page is read. Rakuten's is further in (below).
 Each portal has a title parser (`parse_rakuten_title`, `parse_befrugal_title`): it returns the rate, `None` for a
 store page without a rate, or `False` for the wrong page (then the next slug guess is tried).
 - **Slug cache** (`history.json` → `slugs[portal][store name]`): the resolved slug is tried first, so a normal run makes
@@ -151,8 +151,11 @@ store page without a rate, or `False` for the wrong page (then the next slug gue
   Instead, slugs are guessed from each store name in `config.RAKUTEN_STORES` (`oldnavy`, `jcrew`, `abercrombieandfitch`,
   `j-crew`, first word) and validated by the page `<title>`, which reads
   "*Store* Coupons, Promo Codes & **2% Cash Back** - November 2026 | Rakuten" (or "& No Cash Back", "Up to 15%").
-- `fetch_head` reads only until `</title>`, so pages stay cheap. About 100 of 118 stores resolve.
-- **Breaks if** Rakuten changes its title format. Symptom: `rakuten: 0`.
+- **Since 2026-12-17 the `<title>` is the same on every page** ("Rakuten: Shop. Get Cash Back. Repeat."), and the store's own
+  title with the rate is in the page's data as `"metatitle_text"`, about 1.7 MB in (140 KB compressed).
+  `cards._rakuten_title` reads that first and falls back to `<title>`; `_rakuten_done` stops the download as soon as either
+  has it. The live site had no Rakuten rates from Dec 17 20:48 UTC to Dec 19. About 100 of 118 stores resolve, in about 12 s.
+- **Breaks if** Rakuten renames `metatitle_text` or rewords the title in it. Symptom: `rakuten: 0`.
 
 #### BeFrugal (added 2026-12-07)
 - Store pages `befrugal.com/store/<slug>/`, title "*Store* 9.1% Cash Back + 10 Coupons, Promo Codes & Deals". Without

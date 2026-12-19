@@ -5,6 +5,7 @@ import html
 import re
 import time
 import warnings
+from collections.abc import Callable
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -46,19 +47,23 @@ def fetch(url: str, retries: int = 2, timeout: int = 25, max_wait: float = 8) ->
     return None
 
 
-def fetch_head_status(url: str, max_bytes: int = 60000, retries: int = 1) -> tuple[int, str | None]:
+def fetch_head_status(url: str, max_bytes: int = 60000, retries: int = 1,
+                      done: Callable[[bytearray, int], bool] | None = None) -> tuple[int, str | None]:
     """Fetch only the first chunk of a page (enough for <title>/<meta>). Returns (HTTP status, text);
-    status 0 = network error. 429/5xx are retried once after a short pause."""
+    status 0 = network error. 429/5xx are retried once after a short pause.
+    `done(buffer, start of the newest chunk)` decides when enough was read (default: the end of <title>)."""
+    done = done or (lambda buf, new: b"</title>" in buf)
     status = 0
     for attempt in range(retries + 1):
         try:
             with session.get(url, timeout=20, stream=True) as r:
                 status = r.status_code
                 if status == 200:
-                    buf = b""
-                    for chunk in r.iter_content(8192):
+                    buf = bytearray()
+                    for chunk in r.iter_content(16384):
+                        start = len(buf)
                         buf += chunk
-                        if len(buf) >= max_bytes or b"</title>" in buf:
+                        if len(buf) >= max_bytes or done(buf, start):
                             break
                     return status, buf.decode("utf-8", errors="replace")
         except requests.RequestException:

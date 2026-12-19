@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import concurrent.futures as cf
 import html
+import json
 import re
 import time
 from datetime import date, timedelta
@@ -293,8 +294,8 @@ def rakuten_card_bonuses(workers: int = 4, pause: float = 2.0) -> tuple[list[dic
         url = PORTALS["rakuten"]["url"].format(slug)
         for attempt in range(3):  # a busy Rakuten answers with its generic page: 2 of 11 bonuses went missing in one run
             time.sleep(pause * attempt)
-            status, head = fetch_head_status(url)
-            res = parse_rakuten_title(_title(head), card.replace("Ink", "Chase Ink", 1)) if status == 200 else False
+            status, title = read_store_page("rakuten", slug)
+            res = parse_rakuten_title(title, card.replace("Ink", "Chase Ink", 1)) if status == 200 else False
             if res is not False:
                 break
         m = re.fullmatch(r"(up to\s+)?\$(\d+)(?:\.\d+)?", res[1], re.I) if res else None
@@ -445,6 +446,33 @@ def _title(head: str | None) -> str:
     return re.sub(r"\s+", " ", html.unescape(t.group(1))).strip() if t else ""
 
 
+# Since 2026-12-17 Rakuten's <title> is the same on every page ("Rakuten: Shop. Get Cash Back. Repeat.") and the store's
+# own title, with the rate, sits about 1.7 MB in (140 KB compressed), in the page's data.
+_RAKUTEN_META = re.compile(rb'"metatitle_text"\s*:\s*("(?:[^"\\]|\\.)*")')
+
+
+def _rakuten_done(buf: bytearray, new: int) -> bool:
+    return b"| Rakuten</title>" in buf[:20000] or bool(_RAKUTEN_META.search(buf, max(0, new - 600)))
+
+
+def _rakuten_title(head: str | None) -> str:
+    """The store's own title: from the page data when it's there, else <title>."""
+    m = _RAKUTEN_META.search((head or "").encode("utf-8"))
+    if not m:
+        return _title(head)
+    try:
+        return re.sub(r"\s+", " ", html.unescape(json.loads(m.group(1)))).strip()
+    except ValueError:
+        return _title(head)
+
+
+def read_store_page(portal: str, slug: str) -> tuple[int, str]:
+    """(HTTP status, the title that carries the store and its rate)."""
+    P = PORTALS[portal]
+    status, head = fetch_head_status(P["url"].format(slug), **P.get("fetch", {}))
+    return status, P.get("title", _title)(head)
+
+
 def _rate_fields(rate_txt: str) -> tuple[str, float]:
     pct = re.search(r"(\d+(?:\.\d+)?)%", rate_txt)
     return (rate_txt if rate_txt.lower() != "no" else "None"), (float(pct.group(1)) if pct else 0.0)
@@ -481,7 +509,8 @@ def parse_befrugal_title(title: str, name: str) -> tuple[str, str] | None | bool
 
 
 PORTALS = {
-    "rakuten": {"label": "Rakuten", "url": "https://www.rakuten.com/shop/{}", "parse": parse_rakuten_title},
+    "rakuten": {"label": "Rakuten", "url": "https://www.rakuten.com/shop/{}", "parse": parse_rakuten_title,
+                "title": _rakuten_title, "fetch": {"max_bytes": 4_000_000, "done": _rakuten_done}},
     "befrugal": {"label": "BeFrugal", "url": "https://www.befrugal.com/store/{}/", "parse": parse_befrugal_title},
 }
 
@@ -502,12 +531,12 @@ def portal_rates(portal: str, names: list[str] | None = None, cache: dict | None
         loose = guesses[-1] if len(guesses) > 1 and guesses[-1] == _slugs(name.split(" ")[0])[0] else None
         order = ([c["slug"]] if c.get("slug") else []) + [s for s in guesses if s != c.get("slug")]
         for slug in order:
-            status, head = fetch_head_status(P["url"].format(slug))
+            status, title = read_store_page(portal, slug)
             if status not in (200, 404, 410):
                 # throttled or network error: skip this store for this run and keep its cache entry, so a
                 # passing glitch neither hides the store for a week nor maps it to a later, looser guess
                 return name, None, cache.get(name)
-            res = P["parse"](_title(head), name)
+            res = P["parse"](title, name)
             if res is False:
                 continue
             # a match on the loose first-word guess ("jcrew" for "J.Crew Factory") is used but never cached:

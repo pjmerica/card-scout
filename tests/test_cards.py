@@ -221,6 +221,25 @@ def test_rakuten_card_pages():
         cards.fetch_head_status = orig
 
 
+def test_rakuten_title_from_page_data():
+    """2026-12-17: every page's <title> went generic; the store's own title moved into the page data."""
+    generic = '<head><title data-next-head="">Rakuten: Shop. Get Cash Back. Repeat.</title></head><body>' + "x" * 50000
+    page = lambda t: generic + '{"itemData":{"metakeywords_text":"a","metatitle_text":"' + t + '","x":1}}'  # noqa: E731
+    title = cards._rakuten_title(page("Levi\\u0027s Coupons, Promo Codes \\u0026 3.5% Cash Back - December 2026 | Rakuten"))
+    assert cards.parse_rakuten_title(title, "Levi's") == ("Levi's", "3.5%"), title
+    assert cards.parse_rakuten_title(cards._rakuten_title(page("Nordstrom Coupons, Promo Codes & No Cash Back - December 2026 | Rakuten")),
+                                     "Nordstrom") == ("Nordstrom", "No")
+    assert cards.parse_rakuten_title(cards._rakuten_title(generic), "Gap") is False
+    # the old layout still works, and stops reading at </title>
+    old = "<title>Gap Coupons, Promo Codes &amp; 2% Cash Back - November 2026 | Rakuten</title>"
+    assert cards.parse_rakuten_title(cards._rakuten_title(old), "Gap") == ("Gap", "2%")
+    assert cards._rakuten_done(bytearray(old.encode()), 0)
+    # reading goes on past the generic title, and stops once the whole store title is in (even split across chunks)
+    raw = page("Gap Coupons, Promo Codes & 2% Cash Back - December 2026 | Rakuten").encode()
+    cut = raw.index(b"Promo Codes")
+    assert not cards._rakuten_done(bytearray(raw[:cut]), 0) and cards._rakuten_done(bytearray(raw), cut)
+
+
 def test_flags_cannot_outweigh_value():
     fm = [_fm_card("Small Card", 179, "$200 after $1K spend in the first 90 days"),
           _fm_card("Hilton Honors American Express Card", 725, "Limited Time Offer: 70K after $2K spend in the first 6 months")]
