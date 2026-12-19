@@ -129,11 +129,34 @@ const BANK_SECS=[['all','All'],['checking','Checking'],['savings','Savings'],['b
 const NEWS_CATS=['Shopping & Card-Linked Offers','Sign-up Bonuses','Bank & Brokerage Bonuses','Points, Awards & Transfers','Card & Points News'];
 let state={tab:'offers',issuer:'',mine:false,q:'',cardType:'personal',limit:50,cats:new Set(),newOnly:false,noFee:false,reachable:false,
   sort:'rank',bankSec:'all',st:'',noDD:false,bankSort:'doc'};
+const START={...state};
 try{const s=localStorage.getItem('cs-state'); if(s) state.st=s;}catch(e){}
 try{const t=localStorage.getItem('cs-tab'); if(TABS.some(x=>x.id===t)) state.tab=t;}catch(e){}
 // cards you marked "I have this": kept in this browser only
 let have=new Set(); try{have=new Set(JSON.parse(localStorage.getItem('cs-have')||'[]'))}catch(e){}
 const toggleHave=n=>{have.has(n)?have.delete(n):have.add(n); try{localStorage.setItem('cs-have',JSON.stringify([...have]))}catch(e){}};
+// The address holds the tab and its filters (#offers?bank=Chase&sort=back), so a view can be bookmarked or sent, and the
+// back button moves between tabs. state key -> [name in the address, allowed values]
+const PARAMS={q:['q'],cardType:['type',['personal','business']],issuer:['bank'],sort:['sort',['rank','value','back','spend','fee','ends']],
+  noFee:['nofee'],reachable:['spend5k'],mine:['mine'],newOnly:['new'],bankSec:['account',BANK_SECS.map(x=>x[0])],st:['state'],noDD:['nodd'],bankSort:['by',['doc','amount']]};
+const TAB_PARAMS={offers:['q','cardType','issuer','sort','noFee','reachable','mine'],news:['q','newOnly'],bank:['q','bankSec','st','noDD','bankSort']};
+function toHash(){
+  const p=new URLSearchParams();
+  for(const k of TAB_PARAMS[state.tab]||['q']) if(state[k]!==START[k]) p.set(PARAMS[k][0],state[k]===true?'1':state[k]);
+  state.cats.forEach(c=>p.append('cat',c));
+  return '#'+state.tab+(p.size||[...p].length?'?'+p:'');
+}
+function fromHash(h){
+  const [tab,qs]=String(h||'').replace(/^#/,'').split('?');
+  if(!TABS.some(t=>t.id===tab)) return false;
+  const p=new URLSearchParams(qs||'');
+  state.tab=tab; state.limit=50; state.cats=new Set(p.getAll('cat'));
+  for(const [k,[name,allowed]] of Object.entries(PARAMS)){const v=p.get(name);
+    if(v==null){if(k!=='st') state[k]=START[k];}
+    else if(typeof START[k]==='boolean') state[k]=v==='1';
+    else if(!allowed||allowed.includes(v)) state[k]=v;}
+  return true;
+}
 const matchQ=t=>!state.q.trim()||t.toLowerCase().includes(state.q.trim().toLowerCase());
 
 function header(){
@@ -148,7 +171,7 @@ function header(){
 function renderTabs(){
   document.getElementById('tabs').innerHTML=TABS.map(t=>`<button role="tab" data-tab="${t.id}" aria-selected="${state.tab===t.id}">${t.label}</button>`).join('');
   document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{state.tab=b.dataset.tab;state.q='';state.limit=50;state.cats.clear();
-    try{localStorage.setItem('cs-tab',state.tab)}catch(e){} renderTabs(); render();});
+    try{localStorage.setItem('cs-tab',state.tab)}catch(e){} history.pushState(null,'',toHash()); renderTabs(); render();});
 }
 function bindSearch(){
   const qi=document.getElementById('q'); if(!qi) return;
@@ -358,9 +381,13 @@ function renderHow(main){
 function render(){
   const main=document.getElementById('main');
   ({offers:renderOffers,changes:renderChanges,news:renderNews,cashback:renderCashback,transfers:renderTransfers,bank:renderBank,playbook:renderPlaybook,how:renderHow}[state.tab])(main);
+  if(location.hash!==toHash()) history.replaceState(null,'',toHash());
 }
 if(!DATA){document.getElementById('main').innerHTML='<div class="empty">No data yet. Run card_scout.py.</div>';}
-else {header(); renderTabs(); render();}
+else {
+  fromHash(location.hash); header(); renderTabs(); render();
+  window.addEventListener('popstate',()=>{if(fromHash(location.hash)){renderTabs(); render();}});
+}
 </script>
 </body>
 </html>

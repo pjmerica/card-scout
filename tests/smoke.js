@@ -29,7 +29,8 @@ function el(id) {
 }
 const ctx = { document: { getElementById: el, querySelectorAll: qsa, documentElement: { setAttribute() {}, getAttribute() { return null; } } },
   console, Date, Math, JSON, Set, Map, Object, Array, String, Number, RegExp, Error,
-  localStorage: { getItem: () => null, setItem() {} }, matchMedia: () => ({ matches: false }), window: { scrollTo() {} },
+  localStorage: { getItem: () => null, setItem() {} }, matchMedia: () => ({ matches: false }), window: { scrollTo() {}, addEventListener() {} },
+  location: { hash: '' }, history: { pushState() {}, replaceState() {} }, URLSearchParams,
   __lastLists: lastLists, __el: el };
 vm.createContext(ctx);
 const harness = `
@@ -71,6 +72,17 @@ const harness = `
   toggleHave(first); if (listed().includes(first)) throw new Error('a card marked as yours is still listed');
   state.mine = true; if (listed().join() !== first) throw new Error('My cards should list exactly the marked card');
   toggleHave(first); reset('offers'); if (!listed().includes(first)) throw new Error('unmarking did not bring the card back');
+
+  // a view survives the trip through the address bar, and a bad address changes nothing it shouldn't
+  for (const v of [{tab:'offers'}, {tab:'offers', issuer:'U.S. Bank', sort:'back', noFee:true, cardType:'business', q:'a&b=c'}, {tab:'bank', st:'MI', noDD:true, bankSec:'state'},
+                   {tab:'news', newOnly:true, cats:new Set(['Points, Awards & Transfers'])}]) {
+    reset('offers'); Object.assign(state, v); const h = toHash();
+    reset('how'); if (!fromHash(h) || toHash() !== h) throw new Error('address round trip: ' + h + ' -> ' + toHash());
+    for (const k in v) if (k !== 'cats' && state[k] !== v[k]) throw new Error('address lost ' + k);
+  }
+  reset('offers'); if (toHash() !== '#offers') throw new Error('plain view should have a plain address: ' + toHash());
+  if (fromHash('#nope') || fromHash('') || state.tab !== 'offers') throw new Error('unknown tab in the address');
+  if (!fromHash('#offers?sort=zzz&type=zzz') || state.sort !== 'rank' || state.cardType !== 'personal') throw new Error('bad values in the address');
 
   let clicks = 0;
   const click = (b, label) => { if (b && typeof b.onclick === 'function') { b.onclick(); clicks++; check('after click ' + label); } };
