@@ -58,6 +58,7 @@ The script also reconfigures stdout itself. `py -I` (isolated) ignores `PYTHONIO
 | `card_scout.py` | Orchestrator. Gathers offers, portal rates, transfer and bank bonuses and news in parallel threads, applies history, writes `site/` |
 | `cards.py` | `parse_fm()` + `parse_terms()`, `parse_doc()`, `rakuten_card_bonuses()`, `rank_offers()` (drop ended, merge, value model, score), `portal_rates()` (Rakuten, BeFrugal; slug cache), `compare_portals()` |
 | `bonuses.py` | `parse_fm_transfers()` / `transfer_bonuses()`, `parse_doc_bank()` / `bank_bonuses()` (§4) |
+| `changes.py` | The What changed tab (`changes[]`): reads the last 30 days out of `history.json`; skips moves under $25 or 5% and values that bounce within a day |
 | `news.py` | News relevance filter, category, explainable score, de-duplication |
 | `history.py` | Run-to-run memory (offers, portal rates, bank bonuses, news, portal slug cache), loaded from the live site |
 | `feeds.py` | HTTP session (browser UA, honors `Retry-After` up to `max_wait`), `fetch_head_status` (first chunk only, with status; retries 429/5xx once), RSS/Atom parser |

@@ -1,0 +1,82 @@
+"""
+What changed lately, read from history.json (the memory every build already keeps): sign-up offers that got better,
+worse, appeared or disappeared; Rakuten's card bonuses; bank bonuses; transfer bonuses that started.
+"""
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+import cards
+from models import NOW
+
+DAYS = 30
+MIN_DOLLARS, MIN_SHARE = 25, 0.05  # smaller moves in a value estimate aren't news
+
+
+def _event(when: str, kind: str, what: str, name: str, **kw) -> dict:
+    return {"date": when[:10], "kind": kind, "what": what, "name": name, "was": None, "now": None, "detail": "", "link": ""} | kw
+
+
+def _moves(series: list, since: str):
+    """(when, before, after) for each change since `since`."""
+    for (_, before), (when, after) in zip(series, series[1:]):
+        if when >= since and before != after:
+            yield when, before, after
+
+
+def _last_per_day(events: list[dict]) -> list[dict]:
+    """A value that bounces within a day (a page read half-way through an edit) is one change, or none."""
+    out: dict[tuple, dict] = {}
+    for e in events:
+        k = (e["date"], e["what"], e["name"])
+        if k in out and e["was"] is not None and out[k]["was"] is not None:
+            e = e | {"was": out[k]["was"], "kind": "better" if (e["now"] or 0) > out[k]["was"] else "worse"}
+        out[k] = e
+    return [e for e in out.values() if e["was"] is None or e["was"] != e["now"]]
+
+
+def build(hist: dict, offers: list[dict], bank: list[dict], transfers: list[dict], days: int = DAYS,
+          today: date | None = None) -> list[dict]:
+    today = today or cards.today_us()
+    since = (today - timedelta(days=days)).isoformat()
+    baseline = hist.get("baseline") or (hist["runs"][0] if hist["runs"] else NOW.isoformat())
+    by_name = {o["name"]: o for o in offers}
+    out = []
+    for name, h in hist["offers"].items():
+        if name.lower().startswith("rakuten"):
+            continue  # Doctor of Credit's note about Rakuten's bonuses: merged into the cards it's about, not an offer
+        o = by_name.get(name)
+        info = {"link": (o or {}).get("link", ""), "business": bool((o or {}).get("business"))}
+        detail = h.get("offer", "")
+        if h["first"] > baseline and h["first"] >= since:
+            out.append(_event(h["first"], "new", "offer", name, now=h["values"][0][1] or None, detail=detail, **info))
+        for when, was, now in _moves(h["values"], since):
+            if abs(now - was) < MIN_DOLLARS or abs(now - was) < MIN_SHARE * max(was, now):
+                continue
+            changed = h.get("offer_was") if h.get("offer_changed", "")[:10] == when[:10] else None
+            out.append(_event(when, "better" if now > was else "worse", "offer", name, was=was, now=now,
+                              detail=f"Was: {changed}. Now: {detail}" if changed else detail, **info))
+        if o is None and h.get("last", "") >= since:
+            out.append(_event(h["last"], "ended", "offer", name, was=h["values"][-1][1] or None,
+                              detail=detail or "No longer listed", **info))
+    for slug, h in hist.get("cardbonus", {}).items():
+        for when, was, now in _moves(h["rates"], since):
+            out.append(_event(when, "better" if now > was else "worse", "Rakuten card bonus", cards.RAKUTEN_CARDS.get(slug, slug),
+                              was=was, now=now, link=cards.PORTALS["rakuten"]["url"].format(slug)))
+    for b in bank:
+        if b.get("is_new"):
+            out.append(_event(b["first_seen"], "new", "bank bonus", b["name"], now=b.get("amount"), detail=b.get("note", "")[:160],
+                              link=b["link"]))
+        elif b.get("amount_up"):
+            out.append(_event(b["changed"], "better", "bank bonus", b["name"], was=b["prev_amount"], now=b["amount"],
+                              detail=b.get("note", "")[:160], link=b["link"]))
+    for t in transfers:
+        if t.get("start") and since <= t["start"] <= today.isoformat():
+            out.append(_event(t["start"], "new", "transfer bonus", f"{t['from']} → {t['to']}",
+                              detail=" · ".join([f"{t['pct']}% bonus" if t.get("pct") else t["details"]] + t.get("reasons", [])[:1]),
+                              link=t["link"]))
+    order = {"new": 0, "better": 1, "worse": 2, "ended": 3}
+    out = _last_per_day(out)
+    out.sort(key=lambda e: (order[e["kind"]], -abs((e["now"] or 0) - (e["was"] or 0)), e["name"]))
+    out.sort(key=lambda e: e["date"], reverse=True)
+    return out

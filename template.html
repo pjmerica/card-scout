@@ -119,7 +119,7 @@ const DATA = /*__DATA__*/null;
 })();
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtAge=d=>d<1/24?'just now':d<1?Math.round(d*24)+'h ago':Math.round(d)+'d ago';
-const TABS=[{id:'offers',label:'💳 Sign-up offers'},{id:'news',label:'📰 Card news & offers'},{id:'cashback',label:'💸 Cash back'},
+const TABS=[{id:'offers',label:'💳 Sign-up offers'},{id:'changes',label:'📈 What changed'},{id:'news',label:'📰 Card news & offers'},{id:'cashback',label:'💸 Cash back'},
   {id:'transfers',label:'🔁 Transfer bonuses'},{id:'bank',label:'🏦 Bank bonuses'},
   {id:'playbook',label:'📋 Playbook'},{id:'how',label:'⚙️ How it works'}];
 const BANK_SECS=[['all','All'],['checking','Checking'],['savings','Savings'],['business','Business'],['state','State & local']];
@@ -135,7 +135,7 @@ function header(){
   document.getElementById('updated').textContent='Updated '+new Date(DATA.generated).toLocaleString([], {dateStyle:'medium',timeStyle:'short'})+'.';
   const c=DATA.counts;
   document.getElementById('stats').innerHTML=[[c.personal,'personal card offers'],[c.business,'business card offers'],
-    [c.value_up,'offers up in value'],[c.news,'news & offers'],[c.portal_stores??c.rakuten,'stores with cash back'],
+    [c.changes_week,'changes this week'],[c.news,'news & offers'],[c.portal_stores??c.rakuten,'stores with cash back'],
     [c.transfers,'transfer bonuses'],[c.bank,'bank bonuses'],[`${c.sources_ok}/${c.sources_total}`,'sources online']]
     .map(([v,l])=>`<div class="stat"><b>${v??0}</b><small>${l}</small></div>`).join('');
 }
@@ -180,6 +180,30 @@ function renderOffers(main){
   main.querySelectorAll('.seg button[data-v]').forEach(b=>b.onclick=()=>{state.cardType=b.dataset.v;state.limit=50;render();});
   document.getElementById('noFee').onclick=()=>{state.noFee=!state.noFee;render();};
   document.getElementById('reach').onclick=()=>{state.reachable=!state.reachable;render();};
+  const m=document.getElementById('more'); if(m) m.onclick=()=>{state.limit+=50;render();};
+  bindSearch();
+}
+
+const CHANGE_KINDS={new:['New','new'],better:['Better','good'],worse:['Worse','warn'],ended:['Ended','']};
+function renderChanges(main){
+  const all=DATA.changes||[];
+  const money=x=>x==null?'':'$'+Math.round(x).toLocaleString();
+  let list=all.filter(e=>matchQ(e.name+' '+e.what+' '+e.detail));
+  if(state.cats.size) list=list.filter(e=>state.cats.has(CHANGE_KINDS[e.kind][0]));
+  const move=e=>e.was!=null&&e.now!=null?`${money(e.was)} → <b>${money(e.now)}</b><br><small>${e.now>e.was?'+':'−'}${money(Math.abs(e.now-e.was))}</small>`
+    :e.now!=null?`<b>${money(e.now)}</b>`:e.was!=null?`<small>was ${money(e.was)}</small>`:'';
+  const day=d=>new Date(d+'T12:00:00').toLocaleDateString([], {weekday:'short',month:'short',day:'numeric'});
+  main.innerHTML=`<div class="controls"><input type="search" id="q" placeholder="Search changes…" value="${esc(state.q)}"></div>
+    <div class="chips">${Object.values(CHANGE_KINDS).map(([l])=>`<button class="chip ${state.cats.has(l)?'on':''}" data-v="${l}">${l}</button>`).join('')}</div>
+    <p class="section-note">What moved in the last 30 days: sign-up offers (by estimated first-year value), Rakuten's bonuses on new cards, bank bonuses and transfer bonuses that started. The date is when Card Scout first saw the change. Value moves under $25 or 5% are left out. "Ended" means the card or offer is no longer listed.</p>
+    <div class="tblwrap"><table><thead><tr><th>Date</th><th>What</th><th class="n">Change</th><th>Details</th></tr></thead><tbody>
+    ${list.slice(0,state.limit).map((e,n)=>`<tr><td style="white-space:nowrap">${n&&list[n-1].date===e.date?'':esc(day(e.date))}</td>
+      <td>${e.link?`<a href="${esc(e.link)}" target="_blank" rel="noopener"><b>${esc(e.name)}</b></a>`:`<b>${esc(e.name)}</b>`}<br>
+        <span class="b ${CHANGE_KINDS[e.kind][1]}">${CHANGE_KINDS[e.kind][0]}</span> <small>${esc(e.what)}${e.business?' · business card':''}</small></td>
+      <td class="n">${move(e)}</td><td><small>${esc(e.detail)}</small></td></tr>`).join('')||'<tr><td colspan="4" class="empty">No changes match.</td></tr>'}
+    </tbody></table></div>
+    ${list.length>state.limit?`<button class="more" id="more">Show more (${list.length-state.limit} left)</button>`:''}`;
+  main.querySelectorAll('.chip').forEach(c=>c.onclick=()=>{state.cats.has(c.dataset.v)?state.cats.delete(c.dataset.v):state.cats.add(c.dataset.v);render();});
   const m=document.getElementById('more'); if(m) m.onclick=()=>{state.limit+=50;render();};
   bindSearch();
 }
@@ -305,7 +329,7 @@ function renderHow(main){
 }
 function render(){
   const main=document.getElementById('main');
-  ({offers:renderOffers,news:renderNews,cashback:renderCashback,transfers:renderTransfers,bank:renderBank,playbook:renderPlaybook,how:renderHow}[state.tab])(main);
+  ({offers:renderOffers,changes:renderChanges,news:renderNews,cashback:renderCashback,transfers:renderTransfers,bank:renderBank,playbook:renderPlaybook,how:renderHow}[state.tab])(main);
 }
 if(!DATA){document.getElementById('main').innerHTML='<div class="empty">No data yet. Run card_scout.py.</div>';}
 else {header(); renderTabs(); render();}

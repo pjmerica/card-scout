@@ -8,6 +8,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import card_scout  # noqa: E402
 import cards  # noqa: E402
+import changes  # noqa: E402
 import history  # noqa: E402
 import news  # noqa: E402
 from models import NOW, Item  # noqa: E402
@@ -288,6 +289,30 @@ def test_badges_outlast_one_build_and_then_expire():
     it = Item(title="t", link="https://x/a", source="S", published="x", age_days=0.5)
     history.apply_news(n, [it])
     assert it.is_new, "first seen two builds ago, still within a day"
+
+
+def test_what_changed():
+    today = datetime.date(2026, 12, 19)
+    t = lambda d: f"2026-12-{d:02}T09:00:00+00:00"  # noqa: E731
+    h = {"runs": ["2026-11-18T18:00:00+00:00", t(18)], "baseline": "2026-11-18T18:00:00+00:00", "offers": {
+        "Hyatt": {"first": "2026-11-18T18:00:00+00:00", "values": [["2026-11-18T18:00:00+00:00", 785], [t(17), 307]], "last": t(19),
+                  "offer": "30K", "offer_was": "60K", "offer_changed": t(17)},
+        "Tiny": {"first": "2026-11-18T18:00:00+00:00", "values": [["2026-11-18T18:00:00+00:00", 1000], [t(17), 1020]], "last": t(19)},
+        "Glitch": {"first": "2026-11-18T18:00:00+00:00", "values": [["2026-11-18T18:00:00+00:00", 700], [t(16), 0], ["2026-12-16T13:00:00+00:00", 700]], "last": t(19)},
+        "Gone": {"first": "2026-11-18T18:00:00+00:00", "values": [["2026-11-18T18:00:00+00:00", 500]], "last": t(15), "offer": "50K"},
+        "Rakuten, Extra $200-$425 On Bank of America Cards": {"first": t(14), "values": [[t(14), 425]], "last": t(16)},
+        "Fresh": {"first": t(18), "values": [[t(18), 400]], "last": t(19), "offer": "$400"}},
+        "cardbonus": {"citidoublecashcard": {"rates": [[t(16), 225.0], [t(19), 255.0]]}}}
+    offers = [{"name": n, "link": "l", "business": False} for n in ("Hyatt", "Tiny", "Glitch", "Fresh")]
+    bank = [{"name": "Chase $500", "link": "b", "amount": 500, "is_new": False, "amount_up": True, "prev_amount": 300, "changed": t(18), "first_seen": t(8)}]
+    tr = [{"from": "Chase", "to": "Virgin", "pct": 40, "details": "40%", "start": "2026-12-10", "link": "t", "reasons": ["Ties"]},
+          {"from": "Citi", "to": "Avianca", "pct": 25, "details": "25%", "start": "2026-12-25", "link": "t", "reasons": []}]
+    ev = changes.build(h, offers, bank, tr, today=today)
+    assert [(e["date"][-2:], e["kind"], e["name"]) for e in ev] == [
+        ("19", "better", "Citi Double Cash Card"), ("18", "new", "Fresh"), ("18", "better", "Chase $500"), ("17", "worse", "Hyatt"),
+        ("15", "ended", "Gone"), ("10", "new", "Chase → Virgin")], ev
+    hyatt = next(e for e in ev if e["name"] == "Hyatt")
+    assert (hyatt["was"], hyatt["now"]) == (785, 307) and "60K" in hyatt["detail"] and "30K" in hyatt["detail"]
 
 
 def test_rakuten_elevated():

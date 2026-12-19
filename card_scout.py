@@ -33,7 +33,7 @@ import sys
 import time
 import webbrowser
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote_plus
 
@@ -41,6 +41,7 @@ import requests
 
 import bonuses
 import cards
+import changes
 import config as C
 import history
 import news
@@ -212,6 +213,7 @@ def write_outputs(offers, rates, items, status, hist, extra=None) -> Path:
             "runs_tracked": len(hist.get("runs", [])),
             "befrugal": len(extra.get("befrugal", [])), "portal_stores": len(portals),
             "transfers": len(transfers), "bank": len(bank),
+            "changes_week": sum(1 for e in extra.get("changes", []) if e["date"] >= (NOW - timedelta(days=7)).date().isoformat()),
             "bank_new": sum(1 for b in bank if b.get("is_new")),
         },
         "offers": offers,
@@ -219,6 +221,7 @@ def write_outputs(offers, rates, items, status, hist, extra=None) -> Path:
         "befrugal": extra.get("befrugal", []),
         "portals": portals,
         "portals_read": extra.get("portals_read", {}),
+        "changes": extra.get("changes", []),
         "transfers": transfers,
         "bank": bank,
         "news": [{k: v for k, v in asdict(i).items() if k not in ("boost", "feed_tags", "thread_id", "price",
@@ -276,9 +279,10 @@ def main() -> int:
     history.apply_bank(hist, bank)
     history.apply_news(hist, items)
     portals = cards.compare_portals({"rakuten": rates, "befrugal": bf})
+    changed = changes.build(hist, offers, bank, transfers)
     out = write_outputs(offers, rates, items, status, hist,
                         {"befrugal": bf, "portals": portals, "transfers": transfers, "bank": bank,
-                         "portals_read": {"rakuten": read_r, "befrugal": read_b}})
+                         "portals_read": {"rakuten": read_r, "befrugal": read_b}, "changes": changed})
 
     print(f"\nDone in {time.time() - t0:.0f}s: {len(offers)} offers, {len(rates)} Rakuten + {len(bf)} BeFrugal rates, "
           f"{len(transfers)} transfer bonuses, {len(bank)} bank bonuses, {len(items)} news posts")
@@ -288,6 +292,9 @@ def main() -> int:
     print("\nTop business card offers:")
     for o in [o for o in offers if o["business"]][:4]:
         print(f"  {o['score']:5.1f}  {o['name'][:50]:50} ${o['value'] or 0:>5,}")
+    print(f"\nChanged in the last {changes.DAYS} days: {len(changed)}")
+    for e in changed[:6]:
+        print(f"  {e['date']}  {e['kind']:6} {e['name'][:50]:50} {e['was'] or '-'} -> {e['now'] or '-'}")
     print("\nBest cash back (any portal):")
     print("  " + ", ".join(f"{p['store']} {p['best_pct']:g}% ({p['best']})" for p in portals[:12] if p["best"]))
     print("\nTransfer bonuses:")

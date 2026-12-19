@@ -73,6 +73,8 @@ def apply_offers(hist: dict, offers: list[dict]) -> None:
         if not series or series[-1][1] != v:
             series.append([NOW.isoformat(), v])
         h["values"] = series = series[-60:]
+        if h.get("offer") and h["offer"] != o.get("offer", ""):
+            h["offer_was"], h["offer_changed"] = h["offer"], NOW.isoformat()  # shown on the What changed tab
         h["offer"], h["last"] = o.get("offer", ""), NOW.isoformat()
         prev_best = max((x for _, x in series[:-1]), default=0)
         o["value_up"] = bool(prev_best and v >= prev_best * 1.10 and v - prev_best >= 50
@@ -134,6 +136,7 @@ def apply_bank(hist: dict, bonuses: list[dict]) -> None:
         prev = max(h["amounts"][:-1], default=0)
         b["amount_up"] = bool(amt and prev and amt > prev and _within(h.get("changed", ""), days=BADGE_DAYS))
         b["prev_amount"] = prev if b["amount_up"] else None
+        b["first_seen"], b["changed"] = h["first"], h.get("changed")
         b["is_new"] = h["first"] > since and _within(h["first"], days=BADGE_DAYS)
 
 
