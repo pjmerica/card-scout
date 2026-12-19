@@ -210,11 +210,12 @@ const SORTS={rank:['Best overall',null],value:['Highest value',(a,b)=>(b.value||
   spend:['Lowest spend',(a,b)=>last(need(a),0)-last(need(b),0)],fee:['Lowest annual fee',(a,b)=>last(a.annual_fee)-last(b.annual_fee)],
   ends:['Ending soonest',(a,b)=>String(a.expires||'9').localeCompare(String(b.expires||'9'))]};
 
+// anything whose stated last day has passed since this page was built is hidden (the next build drops it)
+const today=new Date().toLocaleDateString('en-CA');
+const isOver=iso=>!!iso&&iso<today;
+const endsBadge=iso=>!iso?'':`<span class="b ${(new Date(iso+'T12:00:00')-new Date(today+'T12:00:00'))/864e5<=14?'warn':''}">Ends ${new Date(iso+'T12:00:00').toLocaleDateString([],{month:'short',day:'numeric',...(iso.slice(0,4)!==today.slice(0,4)&&iso.slice(5)>today.slice(5)?{year:'numeric'}:{})})}</span>`;
 function renderOffers(main){
-  // an offer whose stated last day has passed since this page was built is hidden (the next build drops it)
-  const today=new Date().toLocaleDateString('en-CA');
-  const days=iso=>Math.round((new Date(iso+'T12:00:00')-new Date(today+'T12:00:00'))/864e5);
-  let list=DATA.offers.filter(o=>(state.cardType==='business')===!!o.business&&!(o.expires&&o.expires<today)).filter(o=>matchQ(o.name+' '+o.offer));
+  let list=DATA.offers.filter(o=>(state.cardType==='business')===!!o.business&&!isOver(o.expires)).filter(o=>matchQ(o.name+' '+o.offer));
   const mine=list.filter(o=>have.has(o.name)).length;
   list=list.filter(o=>have.has(o.name)===state.mine);
   // the menu counts the cards each bank has in this personal / business list
@@ -226,7 +227,7 @@ function renderOffers(main){
   const spend=o=>!o.spend?'':'$'+o.spend.toLocaleString()+(o.months?` <small>/ ${o.months} mo</small>`:'')
     +(o.spend_full?`<br><small>$${o.spend_full.toLocaleString()}${o.months_full?` / ${o.months_full} mo`:''} for the full bonus</small>`:'')
     +(need(o)>=500&&backPct(o)>0?`<br><small>${Math.round(backPct(o)*100)}% back</small>`:'');
-  const ends=o=>!o.expires?'':`<br><span class="b ${days(o.expires)<=14?'warn':''}">Ends ${new Date(o.expires+'T12:00:00').toLocaleDateString([],{month:'short',day:'numeric'})}</span>`;
+  const ends=o=>o.expires?'<br>'+endsBadge(o.expires):'';
   const portal=o=>!o.portal?'':`<br><a href="${href(o.portal.url)}" target="_blank" rel="noopener" title="Apply through ${esc(o.portal.portal)} with your account set to pay cash (not Amex points). Amounts differ by member, and the app can show more.">+ ${o.portal.up_to?'up to ':''}$${o.portal.amount} through ${esc(o.portal.portal)}</a>${o.portal.elevated?' <span class="b good">Elevated</span>':''}`;
   const fee=o=>o.annual_fee==null?'':o.annual_fee===0?'$0':`$${o.annual_fee}${o.fee_waived?' <small>(waived yr 1)</small>':''}`;
   main.innerHTML=`<div class="controls">
@@ -288,6 +289,7 @@ function newsHTML(i){
   if(i.is_new) b.push('<span class="b new">NEW</span>');
   b.push(`<span class="b acc">${esc(i.card_category)}</span>`);
   if(i.bonus_value) b.push(`<span class="b good">≈$${i.bonus_value.toLocaleString()} value</span>`);
+  if(i.ends) b.push(endsBadge(i.ends));
   if(i.votes) b.push(`<span class="b">👍 ${i.votes>0?'+':''}${i.votes}</span>`);
   if(i.is_bf) b.push('<span class="b dark">Holiday</span>');
   const why=i.reasons.slice(0,3).map(r=>`<li>${esc(r)}</li>`).join('')+i.warnings.map(w=>`<li class="w">${esc(w)}</li>`).join('');
@@ -296,7 +298,7 @@ function newsHTML(i){
     <div class="meta"><span>${esc(i.source)}${i.sources.length>1?' +'+(i.sources.length-1):''}${i.published?' · '+fmtAge(i.age_days):''}</span><span class="score" title="Card Scout score">★ ${Math.round(i.score)}</span></div></article>`;
 }
 function renderNews(main){
-  let list=DATA.news.filter(i=>matchQ(i.title+' '+i.summary));
+  let list=DATA.news.filter(i=>!isOver(i.ends)&&matchQ(i.title+' '+i.summary));
   if(state.cats.size) list=list.filter(i=>state.cats.has(i.card_category));
   if(state.newOnly) list=list.filter(i=>i.is_new);
   main.innerHTML=`<div class="controls"><input type="search" id="q" placeholder="Search news, issuers, stores…" value="${esc(state.q)}">
@@ -351,7 +353,7 @@ function renderTransfers(main){
 function renderBank(main){
   const all=DATA.bank||[];
   const states=[...new Set(all.flatMap(b=>b.states||[]))].sort();
-  let list=all.filter(b=>matchQ(b.name+' '+b.note));
+  let list=all.filter(b=>!isOver(b.expires)&&matchQ(b.name+' '+b.note));
   if(state.bankSec!=='all') list=list.filter(b=>state.bankSec==='state'?(b.section==='state'||b.section==='local'):b.section===state.bankSec);
   if(state.st) list=list.filter(b=>b.nationwide||(b.states||[]).includes(state.st));
   if(state.noDD) list=list.filter(b=>b.dd_required===false);
@@ -368,7 +370,7 @@ function renderBank(main){
     <div class="tblwrap"><table><thead><tr><th>#</th><th>Bonus</th><th>Direct deposit</th><th>Credit check</th><th>Where</th></tr></thead><tbody>
     ${list.slice(0,state.limit).map((b,n)=>`<tr><td class="n">${n+1}</td>
       <td><a href="${href(b.link)}" target="_blank" rel="noopener"><b>${esc(b.name)}</b></a>${b.offer_link?` · <a href="${href(b.offer_link)}" target="_blank" rel="noopener nofollow"><small>bank's page</small></a>`:''}<br>
-        ${b.is_new?'<span class="b new">New</span> ':''}${b.amount_up?`<span class="b good">Up from $${(b.prev_amount||0).toLocaleString()}</span> `:''}<span class="b">${esc(SEC[b.section]||b.section)}</span>
+        ${b.is_new?'<span class="b new">New</span> ':''}${b.amount_up?`<span class="b good">Up from $${(b.prev_amount||0).toLocaleString()}</span> `:''}<span class="b">${esc(SEC[b.section]||b.section)}</span> ${endsBadge(b.expires)}
         ${b.note?`<br><small>${esc(b.note.slice(0,200))}${b.note.length>200?'…':''}</small>`:''}</td>
       <td>${dd(b)}</td><td>${b.pull?esc(b.pull)+' pull':'<small>'+esc(b.pull_text||'unknown')+'</small>'}${b.funding?`<br><small>${esc(b.funding)}</small>`:''}</td><td>${where(b)}</td></tr>`).join('')||'<tr><td colspan="5" class="empty">No bonuses match.</td></tr>'}
     </tbody></table></div>

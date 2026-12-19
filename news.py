@@ -14,8 +14,10 @@ from __future__ import annotations
 
 import math
 import re
+from datetime import date, timedelta
 
 import config as C
+from cards import today_us
 from feeds import normalize_link
 from models import Item
 
@@ -31,6 +33,27 @@ POINTS_RE = re.compile(r"(\d{1,3}(?:,\d{3})+|\d{2,3}k|\d{2,3}K)\s*(?:bonus\s*)?(
                        r"ultimate rewards|thankyou|avios)", re.I)
 CASH_BONUS_RE = re.compile(r"\$(\d{2,4}(?:,\d{3})?)\s*(?:cash\s*)?(?:bonus|sign-?up|welcome)", re.I)
 BF_RE = re.compile(r"black friday|cyber monday|cyber week|holiday", re.I)
+
+
+_MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
+END_RE = re.compile(r"(?:\b(?:ends?|ending|expires?|expiring|through|thru|until)\s+(?:on\s+)?|\b\d{1,2}/\d{1,2}\s*[-–]\s*)"
+                    r"(?:(\d{1,2})/(\d{1,2})(?:/(\d{4}|\d{2}))?\b|(" + "|".join(_MONTHS) + r")[a-z]*\.?\s+(\d{1,2})\b(?:,?\s+(20\d\d))?)", re.I)
+
+
+def end_date(title: str, posted: date) -> str:
+    """The end date a title states ("Ends 6/1/27", "(12/17-12/23)", "through December 31") as ISO, or "". Without a year
+    it's the first such date from a week before the post on."""
+    m = END_RE.search(title)
+    if not m:
+        return ""
+    mo, d, y = (int(m[1]), int(m[2]), m[3]) if m[1] else (_MONTHS.index(m[4].lower()) + 1, int(m[5]), m[6])
+    try:
+        if y:
+            return date(int(y) if len(y) == 4 else 2000 + int(y), mo, d).isoformat()
+        end = date(posted.year, mo, d)
+        return (end if end >= posted - timedelta(days=7) else date(posted.year + 1, mo, d)).isoformat()
+    except ValueError:
+        return ""
 
 
 def decay(age: float, half_life: float) -> float:
@@ -125,7 +148,10 @@ def dedupe(items: list[Item]) -> list[Item]:
 
 
 def process(raw: list[Item], max_age: float = C.MAX_AGE_DAYS) -> list[Item]:
-    items = [i for i in dedupe(raw) if relevant(i) and not (i.published and i.age_days > max_age)]
+    items, today = [i for i in dedupe(raw) if relevant(i) and not (i.published and i.age_days > max_age)], today_us()
+    for i in items:
+        i.ends = end_date(i.title, today - timedelta(days=int(i.age_days)))
+    items = [i for i in items if not (i.ends and i.ends < today.isoformat())]  # its stated end date has passed
     for i in items:
         score(i)
     items.sort(key=lambda x: -x.score)

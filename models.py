@@ -31,6 +31,7 @@ class Item:
     retailers: list[str] = field(default_factory=list)
     card_category: str = ""
     bonus_value: int | None = None
+    ends: str = ""  # end date stated in the title (ISO)
     is_bf: bool = False
     is_new: bool = False
     reasons: list[str] = field(default_factory=list)

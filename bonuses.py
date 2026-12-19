@@ -16,6 +16,7 @@ from datetime import date, timedelta
 
 from bs4 import BeautifulSoup
 
+from cards import DOC_END, _date, today_us
 from feeds import fetch
 from models import NOW
 
@@ -195,11 +196,13 @@ def parse_doc_bank(page: str) -> list[dict]:
         funding = next((f for f in facts if re.search(r"credit card|visa or mastercard", f, re.I)
                         and "pull" not in f.lower()), "")
         states = _states(name)
+        end = DOC_END.search(" ".join([name, *notes, *facts]))
         out.append({
             "name": name, "section": section, "amount": _amount(name), "states": states,
             "nationwide": section in ("checking", "savings", "business") and not states,
             "dd_required": dd_required, "dd": dd, "pull": pull_kind, "pull_text": pull, "funding": funding,
             "note": " ".join(notes)[:320], "link": link or offer_link or DOC_BANK_URL, "offer_link": offer_link,
+            "expires": _date(end.group(1)) if end else None,
         })
     for n, b in enumerate(out, 1):
         b["rank"] = n
@@ -208,7 +211,13 @@ def parse_doc_bank(page: str) -> list[dict]:
 
 def bank_bonuses() -> list[dict]:
     raw = fetch(DOC_BANK_URL)
-    return parse_doc_bank(raw.decode("utf-8", errors="replace")) if raw else []
+    return still_open(parse_doc_bank(raw.decode("utf-8", errors="replace"))) if raw else []
+
+
+def still_open(rows: list[dict], today: date | None = None) -> list[dict]:
+    """Without the bonuses whose stated end date has passed (the last day itself counts as open)."""
+    day = (today or today_us()).isoformat()
+    return [b for b in rows if not (b["expires"] and b["expires"] < day)]
 
 
 if __name__ == "__main__":  # quick manual check

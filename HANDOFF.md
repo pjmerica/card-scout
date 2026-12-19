@@ -192,6 +192,7 @@ store page without a rate, or `False` for the wrong page (then the next slug gue
 - Read from the facts: direct deposit (required / not required / unknown), soft or hard pull, credit-card funding.
   States: every exact uppercase state code in the name. Nationwide = a checking/savings/business entry with no state
   codes. The amount is the largest dollar figure in the name (used only for "Biggest first" and "Up from $").
+- **A bonus whose stated end date has passed is dropped** (`still_open`), and the page shows "Ends Jan 27" for the others that state one.
 - Kept in DoC's order (DoC ranks them). About 266 entries; 3 local ones name no state (they show "see post").
 - One DoC post can cover several entries, so history keys the 2nd entry for a post as `link#2` (`history.apply_bank`).
 - Brokerage bonuses (DoC's separate page) use a different layout (`<h2>` per bonus) and were left out.
@@ -205,6 +206,7 @@ store page without a rate, or `False` for the wrong page (then the next slug gue
   RFID wallets, microSD cards and similar, which is why `CARD_JUNK` exists.
 - **Category:** the first match in `CARD_CATEGORIES`, in order. *Points, Awards & Transfers is checked first* so "[Award Alert] stays
   from 150K points" isn't read as a sign-up bonus. Award posts are also excluded from the bonus-value read (`AWARD_RE`).
+- **End dates:** a date stated in the title ("Ends 6/1/27", "(12/17-12/23)") is shown, and the post is dropped the day after (`news.end_date`).
 - **Score:** see the docstring in `news.py`. Clothing and department stores in `SHOPPING_RETAILERS` add +10.
 - Added 2026-12-07: Doctor of Credit's Amex Offers, Chase Offers and Shopping Portals tag feeds (they keep those posts
   longer than the main feed), Miles to Memories, US Credit Card Guide (the English feed, `/en/feed/`; the default feed is in

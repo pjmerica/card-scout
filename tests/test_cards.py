@@ -6,6 +6,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+import bonuses  # noqa: E402
 import card_scout  # noqa: E402
 import cards  # noqa: E402
 import changes  # noqa: E402
@@ -58,6 +59,32 @@ def test_news_categories_from_real_titles():
         "Amex Offers: Spend $100 at Nordstrom, get $20 back": "Shopping & Card-Linked Offers",
     }.items():
         assert item(title).card_category == cat, (title, item(title).card_category)
+
+
+def test_news_end_dates():
+    posted = datetime.date(2026, 12, 18)
+    for title, end in {
+        "U.S. Bank Smartly Checking Up to $450 Bonus – Ends 6/1/27": "2027-06-01",
+        "[Targeted] Delta Shopping Portal: Spend $50 & Get 500 Bonus Miles (12/17-12/23)": "2026-12-23",
+        "Chase Offers: 10% back through January 5": "2027-01-05",  # no year: the next January
+        "Amex Offer ends Dec 31, 2026": "2026-12-31",
+        "Ending Soon! Chase Sapphire Reserve for Business 200K": "", "Wait 1/2 months between cards": "", "Ends 13/45": "",
+        "How I saved until May 2025 on 5/24 rules": "",
+    }.items():
+        assert news.end_date(title, posted) == end, (title, news.end_date(title, posted))
+    us = cards.today_us()
+    past, soon = (f"Chase Offers: $10 back, ends {d.month}/{d.day}/{d.year}" for d in (us - datetime.timedelta(days=1), us))
+    kept = news.process([Item(title=t, link="https://x/" + str(n), source="S") for n, t in enumerate((past, soon))])
+    assert [i.title for i in kept] == [soon], "dropped the day after its end date, not on it"
+
+
+def test_ended_bank_bonuses_are_dropped():
+    page = ("<article><h2>Best Checking Bonuses</h2><h3>Chase $900</h3><p>Two offers (Valid through 1/27/27).</p><ul><li>Soft pull</li></ul>"
+            "<h3>Axos $200</h3><p>Must be incorporated after 6/01/2020</p><h3>Old Bank $300</h3><p>Offer ends 12/1/26.</p></article>")
+    rows = bonuses.parse_doc_bank(page)
+    assert [b["expires"] for b in rows] == ["2027-01-27", None, "2026-12-01"], rows
+    assert [b["name"] for b in bonuses.still_open(rows, datetime.date(2026, 12, 19))] == ["Chase $900", "Axos $200"]
+    assert len(bonuses.still_open(rows, datetime.date(2026, 12, 1))) == 3
 
 
 def test_american_express_is_not_the_store_express():
