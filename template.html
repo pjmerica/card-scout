@@ -5,6 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Card Scout</title>
 <meta name="description" content="The best credit card sign-up offers ranked by first-year value, card-linked shopping offers, card news, cash-back portal rates, point transfer bonuses and bank account bonuses. Updated every 4 hours.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='6' width='28' height='20' rx='4' fill='%231d4ed8'/%3E%3Crect x='2' y='11' width='28' height='4' fill='%230b1f5c'/%3E%3Crect x='6' y='19' width='9' height='3' rx='1' fill='%23fff'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111215" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Card Scout">
+<meta property="og:description" content="The best credit card sign-up offers ranked by first-year value, what changed this week, cash-back rates, transfer bonuses and bank bonuses.">
+<meta property="og:url" content="https://pjmerica.github.io/card-scout/">
 <link rel="alternate" type="application/atom+xml" title="Card Scout: what changed" href="feed.xml">
 <style>
 :root{
@@ -23,6 +30,8 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 a{color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.skip{position:absolute;left:-9999px}.skip:focus{left:12px;top:8px;z-index:9;background:var(--surface);color:var(--accent);padding:8px 12px;border-radius:8px}
 .wrap{max-width:1260px;margin:0 auto;padding:0 16px}
 header{padding:26px 0 6px}
 .top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}
@@ -106,6 +115,7 @@ details.section-note summary{cursor:pointer;color:var(--accent)}details.section-
 </style>
 </head>
 <body>
+<a class="skip" href="#main" id="skip">Skip to the list</a>
 <div class="wrap">
   <header>
     <div class="top">
@@ -119,7 +129,7 @@ details.section-note summary{cursor:pointer;color:var(--accent)}details.section-
   </header>
   <div id="stale"></div>
   <nav class="tabs" role="tablist" id="tabs"></nav>
-  <main id="main"></main>
+  <main id="main" tabindex="-1"><noscript><p class="empty">This page needs JavaScript. The same data is in <a href="offers.csv">offers.csv</a> and <a href="bank.csv">bank.csv</a>.</p></noscript></main>
   <footer>Card values are estimates, and offers change or end without notice. Read the issuer's terms before applying. Never carry a balance for rewards.
     Data: <a href="cards.json">cards.json</a> · <a href="offers.csv">offers.csv</a> · <a href="changes.csv">changes.csv</a> · <a href="cashback.csv">cashback.csv</a> · <a href="transfers.csv">transfers.csv</a> · <a href="bank.csv">bank.csv</a> · <a href="feed.xml">feed of changes</a></footer>
 </div>
@@ -205,7 +215,11 @@ function renderTabs(){
   document.querySelectorAll('#tabs button').forEach(b=>{
     if(b.dataset.tab===state.tab) nav.scrollLeft=b.offsetLeft-(nav.clientWidth-b.offsetWidth)/2;  // the tabs scroll sideways on a phone
     b.onclick=()=>{state.tab=b.dataset.tab;state.q='';state.limit=50;state.cats.clear();
-    try{localStorage.setItem('cs-tab',state.tab)}catch(e){} history.pushState(null,'',toHash()); renderTabs(); render();};});
+    try{localStorage.setItem('cs-tab',state.tab)}catch(e){} history.pushState(null,'',toHash()); renderTabs(); render();
+    const now=nav.querySelector&&nav.querySelector('[aria-selected="true"]'); if(now) now.focus({preventScroll:true});};});
+  // arrow keys move between tabs
+  nav.onkeydown=e=>{const d={ArrowRight:1,ArrowLeft:-1}[e.key]; if(!d) return; e.preventDefault();
+    const i=TABS.findIndex(t=>t.id===state.tab); nav.querySelectorAll('button')[(i+d+TABS.length)%TABS.length].click();};
 }
 function bindSearch(){
   const qi=document.getElementById('q'); if(!qi) return;
@@ -431,14 +445,22 @@ function renderHow(main){
     ${s.map(x=>`<tr><td><a href="${href(x.url)}" target="_blank" rel="noopener">${esc(x.name)}</a></td><td>${esc(x.kind)}</td><td class="${x.ok?'ok':'bad'}">${x.ok?'online':'unavailable'}</td><td class="n">${x.count}</td></tr>`).join('')}
     </tbody></table></div>`;
 }
+// a click redraws the list, which would drop keyboard focus: find the same control again afterwards
+function focused(){
+  const a=document.activeElement;
+  if(!a||!a.closest||!a.closest('#main')) return '';
+  return a.id&&a.id!=='main'?'#'+a.id:a.dataset.v!=null?`#main [data-v="${CSS.escape(a.dataset.v)}"]`:'';
+}
 function render(){
-  const main=document.getElementById('main');
+  const main=document.getElementById('main'), was=focused();
   ({offers:renderOffers,changes:renderChanges,news:renderNews,cashback:renderCashback,transfers:renderTransfers,bank:renderBank,playbook:renderPlaybook,how:renderHow}[state.tab])(main);
   labelCells();
+  if(was&&was!=='#q'){const c=document.querySelector(was); if(c) c.focus({preventScroll:true});}
   if(location.hash!==toHash()) history.replaceState(null,'',toHash());
 }
 if(!DATA){document.getElementById('main').innerHTML='<div class="empty">No data yet. Run card_scout.py.</div>';}
 else {
+  document.getElementById('skip').onclick=e=>{e.preventDefault(); document.getElementById('main').focus();};  // #main would read as a tab
   fromHash(location.hash); header(); renderTabs(); render();
   window.addEventListener('popstate',()=>{if(fromHash(location.hash)){renderTabs(); render();}});
 }
