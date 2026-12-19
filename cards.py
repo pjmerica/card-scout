@@ -231,6 +231,8 @@ def parse_doc(raw: bytes | str | None = None) -> list[dict]:
         if section in ("", "STOP") or el.find_parent(["nav", "aside"]) or el.find_parent(class_=re.compile("toc", re.I)):
             continue
         title = el.get_text(" ", strip=True)
+        if re.match(r"more\b.*\bbonuses$", title, re.I):
+            continue  # "More Regional Bonuses" is a link to another post, not an offer
         body, sib = [], el.find_next_sibling()
         while sib is not None and sib.name not in ("h2", "h3"):
             body.append(sib.get_text(" ", strip=True))
@@ -238,13 +240,19 @@ def parse_doc(raw: bytes | str | None = None) -> list[dict]:
         text = " ".join(body)
         end = DOC_END.search(text)
         spend = (re.search(r"spend(?:ing)?\s+(?:of\s+)?\$([\d,]+k?)", text, re.I)
-                 or re.search(r"\$([\d,]+k?)\s+(?:in\s+)?(?:purchases|spend)", text, re.I))
+                 or re.search(r"\$([\d,]+k?)\s+(?:in\s+)?(?:purchases|spend)", text, re.I)
+                 or re.search(r"\$([\d,]+k?)\s+(?:in\s+)?(?:purchases|spend)", title, re.I))
         months = re.search(r"(?:within|in|first)\s+(?:the\s+first\s+)?(\d+)\s+months", text, re.I)
         days = re.search(r"(?:within|in|first)\s+(?:the\s+first\s+)?(\d+)\s+days", text, re.I)
         fee = re.search(r"\$([\d,]+)\s+annual fee|annual fee (?:of |is )?\$([\d,]+)", text, re.I)
         pts = re.search(r"([\d,]{5,9}|\d{2,3}k)\s+(?:bonus\s+)?(?:points|miles)", f"{title} {text}", re.I)
         cash = (re.search(r"\$([\d,]{3,5})\s+(?:cash|bonus|statement credit|signup)", f"{title} {text}", re.I)
                 or re.search(r"[–-]\s*\$([\d,]{3,5})\b|\bget \$([\d,]{3,5})", f"{title} {text}", re.I))
+        # The amount alone in the title: "Northwest Federal Credit Union $500". Not "Delta – Up To 125,000": that's the top
+        # card of several, and its fee isn't stated
+        if not pts and not cash and not re.search(r"\bup to\b", title, re.I):
+            cash = re.search(r"\$([\d,]{3,6})(?!\S*\s+(?:in\s+)?(?:spend|purchases))", title, re.I)
+            pts = None if cash else re.search(r"(?<![\d,$])(\d{2,3},000)\b", title)
         out.append({
             "name": title, "section": section, "text": text[:500],
             "spend": _num(spend.group(1)) if spend else None, "months": int(months.group(1)) if months else (round(int(days.group(1)) / 30) if days else None),

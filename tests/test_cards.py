@@ -303,7 +303,9 @@ def test_what_changed():
         "Rakuten, Extra $200-$425 On Bank of America Cards": {"first": t(14), "values": [[t(14), 425]], "last": t(16)},
         "Fresh": {"first": t(18), "values": [[t(18), 400]], "last": t(19), "offer": "$400"}},
         "cardbonus": {"citidoublecashcard": {"rates": [[t(16), 225.0], [t(19), 255.0]]}}}
+    h["offers"]["Doc only $500"] = {"first": "2026-11-18T18:00:00+00:00", "values": [["2026-11-18T18:00:00+00:00", 0], [t(19), 500]], "last": t(19)}
     offers = [{"name": n, "link": "l", "business": False} for n in ("Hyatt", "Tiny", "Glitch", "Fresh")]
+    offers.append({"name": "Doc only $500", "link": "l", "business": False, "value_is_estimate": True})  # our reader improved
     bank = [{"name": "Chase $500", "link": "b", "amount": 500, "is_new": False, "amount_up": True, "prev_amount": 300, "changed": t(18), "first_seen": t(8)}]
     tr = [{"from": "Chase", "to": "Virgin", "pct": 40, "details": "40%", "start": "2026-12-10", "link": "t", "reasons": ["Ties"]},
           {"from": "Citi", "to": "Avianca", "pct": 25, "details": "25%", "start": "2026-12-25", "link": "t", "reasons": []}]
@@ -319,6 +321,17 @@ def test_page_json_cannot_leave_its_script_tag():
     data = {"t": "</script><script>alert(1)</script> <!--<script> 5 < 6"}
     out = card_scout.page_json(data)
     assert "<" not in out and json.loads(out) == data
+
+
+def test_doc_amount_only_in_the_title():
+    h = lambda t, b="Might need to join a foundation.": f"<h3>{t}</h3><p>{b}</p>"  # noqa: E731
+    doc = cards.parse_doc("<article><h2>Personal Cards</h2>" + h("Northwest Federal Credit Union $500") + h("American Express Delta – Up To 125,000")
+                          + h("Navy Federal (NFCU) Flagship 40,000 & Amazon Prime") + h("Some Bank Card", "Requires $1,000 in spend.")
+                          + h("More Regional Bonuses", "You can find more here.") + h("Chase Ink – $900", "x")
+                          + h("Truist Premium Business Card: $1,000 Bonus After $15,000 In Spend [AL]", "Card also earns 2%.") + "</article>")
+    assert [(d["cash"], d["points"]) for d in doc] == [(500, None), (None, None), (None, 40000), (None, None), (900, None), (1000, None)], doc
+    assert doc[-1]["spend"] == 15000 and doc[3]["spend"] == 1000
+    assert not any(d["name"].startswith("More") for d in doc)
 
 
 def test_issuer():

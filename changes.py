@@ -43,14 +43,16 @@ def build(hist: dict, offers: list[dict], bank: list[dict], transfers: list[dict
     by_name = {o["name"]: o for o in offers}
     out = []
     for name, h in hist["offers"].items():
-        if name.lower().startswith("rakuten"):
-            continue  # Doctor of Credit's note about Rakuten's bonuses: merged into the cards it's about, not an offer
+        if name.lower().startswith(("rakuten, extra", "more ")):
+            continue  # Doctor of Credit's note on Rakuten's bonuses (merged into its cards) and its pointer to another post
         o = by_name.get(name)
         info = {"link": (o or {}).get("link", ""), "business": bool((o or {}).get("business"))}
         detail = h.get("offer", "")
         if h["first"] > baseline and h["first"] >= since:
             out.append(_event(h["first"], "new", "offer", name, now=h["values"][0][1] or None, detail=detail, **info))
-        for when, was, now in _moves(h["values"], since):
+        # A card only Doctor of Credit lists has its amount in its name, so a better offer there is a new entry. Its value
+        # is Card Scout's own estimate, and that moves when the reader of their page improves, not the offer.
+        for when, was, now in ([] if (o or {}).get("value_is_estimate") else _moves(h["values"], since)):
             if abs(now - was) < MIN_DOLLARS or abs(now - was) < MIN_SHARE * max(was, now):
                 continue
             changed = h.get("offer_was") if h.get("offer_changed", "")[:10] == when[:10] else None
