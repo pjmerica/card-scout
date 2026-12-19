@@ -84,6 +84,15 @@ const harness = `
   if (fromHash('#nope') || fromHash('') || state.tab !== 'offers') throw new Error('unknown tab in the address');
   if (!fromHash('#offers?sort=zzz&type=zzz') || state.sort !== 'rank' || state.cardType !== 'personal') throw new Error('bad values in the address');
 
+  // a portal that couldn't be read: its last rates show with their date, and never win "best"
+  const keep = [DATA.portals, DATA.last_known];
+  DATA.portals = [{store:'Zqz Shoes', query:'Zqz', befrugal:{rate:'3%', pct:3, url:'https://b/'}, best:'BeFrugal', best_pct:3}];
+  DATA.last_known = {rakuten:{read:'2026-12-17T15:23:00+00:00', rates:[{query:'Zqz', store:'Zqz Shoes', rate:'12%', pct:12, url:'https://r/'},
+                                                                       {query:'Qq', store:'Qq Only Rakuten', rate:'5%', pct:5, url:'https://r/q'}]}};
+  reset('cashback'); render(); const ch = check('cashback with old rates');
+  if (!/Rakuten couldn't be read/.test(ch) || !ch.includes('12%</a><br><small>on ') || !ch.includes('Qq Only Rakuten') || !ch.includes('<b>3%</b><br><small>BeFrugal')) throw new Error('old portal rates: ' + ch.slice(0, 900));
+  [DATA.portals, DATA.last_known] = keep;
+
   let clicks = 0;
   const click = (b, label) => { if (b && typeof b.onclick === 'function') { b.onclick(); clicks++; check('after click ' + label); } };
   renderTabs();

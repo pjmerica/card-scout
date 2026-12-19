@@ -389,6 +389,19 @@ def test_issuer():
         assert cards.issuer(name) == bank, (name, cards.issuer(name))
 
 
+def test_last_known_rates_while_a_portal_is_down():
+    rates = [{"query": f"S{i}", "store": f"S{i}", "rate": "2%", "pct": 2.0, "url": "u", "slug": "s", "usual": 2} for i in range(100)]
+    h, at = {}, (NOW - datetime.timedelta(days=1)).isoformat()
+    assert history.last_known(h, "rakuten", rates, at) is None, "a normal read is remembered, not shown as old"
+    for few in ([], rates[:10]):
+        old = history.last_known(h, "rakuten", few, NOW.isoformat())
+        assert old["read"] == at and len(old["rates"]) == 100, "an outage doesn't overwrite the last normal read"
+    assert history.last_known(h, "rakuten", rates[:60], NOW.isoformat()) is None and len(h["last_good"]["rakuten"]["rates"]) == 60
+    h["last_good"]["rakuten"]["read"] = (NOW - datetime.timedelta(days=8)).isoformat()
+    assert history.last_known(h, "rakuten", [], NOW.isoformat()) is None, "too old to show"
+    assert history.last_known({}, "rakuten", [], NOW.isoformat()) is None
+
+
 def test_rakuten_elevated():
     h = {"offers": {}, "rakuten": {"macys": {"rates": [["2026-11-01T00:00:00+00:00", 2.0], ["2026-11-02T00:00:00+00:00", 2.0]]}},
          "news": {}, "runs": ["x"]}

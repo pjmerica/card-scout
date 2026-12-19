@@ -81,6 +81,7 @@ td small{color:var(--muted)}
 .play .n{display:inline-flex;width:24px;height:24px;border-radius:50%;background:var(--accent-soft);color:var(--accent);align-items:center;justify-content:center;font-size:12px;font-weight:700;margin-right:8px}
 .ok{color:var(--good)}.bad{color:var(--warn)}
 .controls select{padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--text);font-size:14px}
+.notice{background:var(--warn-soft);color:var(--warn);border-radius:10px;padding:9px 13px;margin:10px 0;font-size:14px}
 .have{border:0;background:none;color:var(--muted);font-size:12px;padding:2px 0;cursor:pointer;text-decoration:underline}
 td.best{background:var(--good-soft)}td.best b{color:var(--good)}
 footer{color:var(--muted);font-size:13px;padding:14px 0 40px;border-top:1px solid var(--line)}
@@ -313,16 +314,26 @@ function renderNews(main){
   bindSearch();
 }
 
+const PORTAL_NAMES={rakuten:'Rakuten',befrugal:'BeFrugal'};
+const fmtWhen=iso=>new Date(iso).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 function renderCashback(main){
-  const rows=(DATA.portals&&DATA.portals.length?DATA.portals:DATA.rakuten.map(r=>({store:r.store,rakuten:r,best:'Rakuten',best_pct:r.pct,elevated:r.elevated})))
-    .filter(r=>matchQ(r.store));
+  let rows=(DATA.portals&&DATA.portals.length?DATA.portals:DATA.rakuten.map(r=>({store:r.store,rakuten:r,best:'Rakuten',best_pct:r.pct,elevated:r.elevated})))
+    .map(r=>({...r}));
+  // a portal that couldn't be read in this build: its last known rates, dated and never counted as the best rate
+  const old=Object.entries(DATA.last_known||{});
+  old.forEach(([p,k])=>{const at=new Map(rows.map(r=>[r.query,r]));
+    k.rates.forEach(x=>{let r=at.get(x.query); if(!r){r={store:x.store,query:x.query,best:null,best_pct:0}; rows.push(r);}
+      if(!r[p]) r[p]={rate:x.rate,pct:x.pct,url:x.url,old:k.read};});});
+  rows=rows.filter(r=>matchQ(r.store));
   // "usual" / "high" only when they add something (a portal's first runs have usual = now = high)
   const hist=x=>[x.usual!=null&&x.usual!==x.pct?`usual ${x.usual}%`:'',x.max_seen!=null&&x.max_seen>Math.max(x.pct,x.usual??0)?`high ${x.max_seen}%`:''].filter(Boolean).join(' · ');
   const cell=(r,p)=>{const x=r[p]; if(!x) return '<td class="n"><small>not listed</small></td>';
+    if(x.old) return `<td class="n"><a href="${href(x.url)}" target="_blank" rel="noopener">${esc(x.rate)}</a><br><small>on ${esc(fmtDate(x.old.slice(0,10)))}</small></td>`;
     const best=r.best&&r.best.toLowerCase()===p&&x.pct>0;
     return `<td class="n${best?' best':''}"><a href="${href(x.url)}" target="_blank" rel="noopener"><b>${esc(x.rate)}</b></a>${x.elevated?' <span class="b good">Elevated</span>':''}
       ${hist(x)?`<br><small>${hist(x)}</small>`:''}</td>`;};
   main.innerHTML=`<div class="controls"><input type="search" id="q" placeholder="Search stores…" value="${esc(state.q)}"></div>
+    ${old.map(([p,k])=>`<div class="notice">${PORTAL_NAMES[p]||esc(p)} couldn't be read in the last update. Its rates here are from ${esc(fmtWhen(k.read))}, so check before you buy.</div>`).join('')}
     ${note(`Cash back at clothing and department stores from two portals, read live: <b>Rakuten</b> and <b>BeFrugal</b>. The higher rate is shaded. <b>Elevated</b> means above that store's usual rate in Card Scout's history. Rakuten can pay in Amex Membership Rewards points instead of cash if you link an eligible Amex card. Click through the portal, then pay with your best card and add any card-linked offer (see the Playbook). TopCashback and Capital One Shopping can't be read by a script, so check them by hand for big purchases.`)}
     <div class="tblwrap"><table><thead><tr><th>Store</th><th class="n">Rakuten</th><th class="n">BeFrugal</th><th class="n">Best</th></tr></thead><tbody>
     ${rows.map(r=>`<tr><td>${esc(r.store)}${r.best_pct>=8?' <span class="b acc">Strong</span>':''}</td>${cell(r,'rakuten')}${cell(r,'befrugal')}

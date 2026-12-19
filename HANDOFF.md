@@ -145,6 +145,9 @@ store page without a rate, or `False` for the wrong page (then the next slug gue
   changed its layout. On 2026-12-16 Rakuten switched to `<title data-next-head="">`, the reader wanted a bare `<title>`,
   and the live site had no Rakuten rates for 35 minutes. All 100 stores were one miss away from a 7-day skip that would
   have outlived the fix.
+- **While a portal can't be read, the Cash back tab shows its last known rates with their date** (`history.last_known`, up to 7
+  days, `cards.json` → `last_known`). They stay out of `rakuten[]` and `portals[]`, so Deal Scout never shows them as current,
+  and the health issue still opens.
 - `compare_portals()` merges the two by config store name into `portals[]` (each portal's rate, usual, highest, and
   the best one). The Cash back tab shows it, and Deal Scout's badges read it (§4b). `rakuten[]` stays as it was.
 

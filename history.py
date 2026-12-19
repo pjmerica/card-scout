@@ -9,6 +9,7 @@ Tracks:
   cardbonus Rakuten card page -> amounts  => the same, for Rakuten's bonus on new cards
   news     link key -> first seen         => NEW badge (appeared since the previous run)
   bank     bonus link -> amount series    => "New" bank bonus and "Amount up"
+  last_good portal -> rates of its last normal read => shown, dated, while a portal can't be read
   slugs    portal -> store name -> slug   => cache of resolved portal store pages (see cards.portal_rates)
 """
 from __future__ import annotations
@@ -99,6 +100,20 @@ def apply_rates(hist: dict, portal: str, rates: list[dict]) -> None:
         r["usual"] = vals[len(vals) // 2] if vals else r["pct"]
         r["elevated"] = len(vals) > 1 and r["pct"] > r["usual"]
         r["max_seen"] = vals[-1] if vals else r["pct"]
+
+
+LAST_KNOWN_DAYS = 7
+
+
+def last_known(hist: dict, portal: str, rates: list[dict], read: str) -> dict | None:
+    """Remembers a portal's rates after a normal read. When a read finds under half as many stores as that, the page
+    layout changed or the portal is down: returns the remembered rates and when they were read (up to a week old)."""
+    kept = hist.setdefault("last_good", {})
+    good = kept.get(portal)
+    if rates and (not good or len(rates) * 2 >= len(good["rates"])):
+        kept[portal] = {"read": read, "rates": [{k: r.get(k) for k in ("query", "store", "rate", "pct", "url")} for r in rates]}
+        return None
+    return good if good and _within(good["read"], days=LAST_KNOWN_DAYS) else None
 
 
 FRESH_DAYS = 1.5  # a post first seen now but published earlier (a newly added feed) isn't "new since the last check"

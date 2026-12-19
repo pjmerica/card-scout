@@ -226,6 +226,7 @@ def write_outputs(offers, rates, items, status, hist, extra=None) -> Path:
         "befrugal": extra.get("befrugal", []),
         "portals": portals,
         "portals_read": extra.get("portals_read", {}),
+        "last_known": extra.get("last_known", {}),  # never in `portals`: Deal Scout would show old rates as current
         "changes": extra.get("changes", []),
         "transfers": transfers,
         "bank": bank,
@@ -283,11 +284,13 @@ def main() -> int:
     history.apply_rates(hist, "befrugal", bf)
     history.apply_bank(hist, bank)
     history.apply_news(hist, items)
+    old = {"rakuten": history.last_known(hist, "rakuten", rates, read_r), "befrugal": history.last_known(hist, "befrugal", bf, read_b)}
     portals = cards.compare_portals({"rakuten": rates, "befrugal": bf})
     changed = changes.build(hist, offers, bank, transfers)
     out = write_outputs(offers, rates, items, status, hist,
                         {"befrugal": bf, "portals": portals, "transfers": transfers, "bank": bank,
-                         "portals_read": {"rakuten": read_r, "befrugal": read_b}, "changes": changed})
+                         "portals_read": {"rakuten": read_r, "befrugal": read_b}, "changes": changed,
+                         "last_known": {k: v for k, v in old.items() if v}})
 
     print(f"\nDone in {time.time() - t0:.0f}s: {len(offers)} offers, {len(rates)} Rakuten + {len(bf)} BeFrugal rates, "
           f"{len(transfers)} transfer bonuses, {len(bank)} bank bonuses, {len(items)} news posts")
