@@ -50,6 +50,28 @@ def _tokens(name: str) -> set[str]:
             and t not in {"up", "to", "points", "point", "miles", "bonus", "signup", "offer", "k", "increased", "offers"}}
 
 
+# Which bank issues the card, for the issuer filter. First match wins: cards on the American Express network that another
+# bank issues come first. A card that matches nothing is "Other".
+ISSUERS = [
+    ("Other", r"lifemiles|tap miles|bread rewards|rakuten american express|\bfnbo\b|\busaa\b|navy federal|\bubs\b|penfed"),
+    ("Capital One", r"capital one"),
+    ("Wells Fargo", r"wells fargo"),
+    ("U.S. Bank", r"\bu\.?s\.? bank\b"),
+    ("Barclays", r"barclays|jetblue|wyndham|carnival|holland america|princess|hawaiian|emirates|breeze|frontier|\baarp\b"),
+    ("Bank of America", r"bank of america|\batmos\b|allegiant|air france|royal caribbean|norwegian cruise"),
+    ("Citi", r"\bciti\b|aadvantage|costco|at&t points plus"),
+    ("Chase", r"\bchase\b|sapphire|\bink\b|\bunited\b|southwest|\bihg\b|bonvoy (?:boundless|bold|bountiful)|disney|"
+              r"amazon (?:prime )?visa|doordash|instacart"),
+    ("Discover", r"\bdiscover\b"),
+    ("Amex", r"american express|\bamex\b|\bdelta\b|\bhilton\b|bonvoy (?:bevy|brilliant)|blue cash|blue business"),
+]
+
+
+def issuer(name: str) -> str:
+    plain = re.sub(r"[®™℠]", "", name)
+    return next((who for who, pat in ISSUERS if re.search(pat, plain, re.I)), "Other")
+
+
 def _cpp(name: str) -> float:
     for pat, v in POINT_VALUES:
         if re.search(pat, name, re.I):
@@ -400,7 +422,7 @@ def rank_offers(fm: list[dict], doc: list[dict], portal_bonuses: list[dict] | No
             score -= 4
         ranked.append({
             "name": o["name"], "offer": o["offer"], "value": value, "value_is_estimate": est, "base_value": base_value,
-            "business": o["business"], "targeted": o.get("targeted", False), "variable": o.get("variable", False),
+            "issuer": issuer(o["name"]), "business": o["business"], "targeted": o.get("targeted", False), "variable": o.get("variable", False),
             "details": o.get("details", ""), "link": o["link"], "doc_pick": bool(d),
             "elevated": bool(d.get("elevated")) or fm_peak,
             "spend": spend, "months": src.get("months"), "spend_full": spend_full, "months_full": src.get("months_full"),

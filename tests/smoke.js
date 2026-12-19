@@ -42,11 +42,11 @@ const harness = `
     return h;
   };
   const reset = (tab) => Object.assign(state, {tab, q:'', cardType:'personal', limit:50, cats:new Set(), newOnly:false, noFee:false, reachable:false,
-                                               bankSec:'all', st:'', noDD:false, bankSort:'doc', sort:'rank'});
+                                               bankSec:'all', st:'', noDD:false, bankSort:'doc', sort:'rank', issuer:''});
   const firstProg = (DATA.transfers || [])[0];
   const variants = [{}, {cardType:'business'}, {noFee:true}, {reachable:true}, {q:'chase'}, {newOnly:true},
                     {cats:new Set(['Shopping & Card-Linked Offers'])}, {cats:new Set([firstProg ? firstProg.from : 'x'])},
-                    {sort:'value'}, {sort:'back'}, {sort:'spend'}, {sort:'fee', cardType:'business'}, {sort:'ends'}, {bankSec:'state'}, {cats:new Set(['Worse'])}, {bankSec:'business', noDD:true}, {st:'MI'}, {st:'CA', bankSort:'amount'}, {limit:1000}];
+                    {issuer:'Chase'}, {issuer:'Discover', cardType:'business'}, {sort:'value'}, {sort:'back'}, {sort:'spend'}, {sort:'fee', cardType:'business'}, {sort:'ends'}, {bankSec:'state'}, {cats:new Set(['Worse'])}, {bankSec:'business', noDD:true}, {st:'MI'}, {st:'CA', bankSort:'amount'}, {limit:1000}];
   for (const t of TABS) for (const v of variants) { reset(t.id); Object.assign(state, v); render(); out[t.id] = check(t.id + ' ' + JSON.stringify(v)).length; }
 
   // scraped text must not become markup, and a javascript: link must not be clickable
@@ -75,6 +75,7 @@ const harness = `
     for (const id of ['noFee', 'reach', 'newBtn', 'noDD', 'bankSort', 'more']) { const e = __el(id); click(e, tb.dataset.tab + ' #' + id); e.onclick = null; }
     const sel = __el('stSel'); if (typeof sel.onchange === 'function') { sel.onchange({target:{value:'NY'}}); clicks++; check(tb.dataset.tab + ' state select'); sel.onchange = null; }
     const so = __el('sortSel'); if (typeof so.onchange === 'function') { so.onchange({target:{value:'back'}}); clicks++; check(tb.dataset.tab + ' sort'); so.onchange = null; }
+    const bk = __el('issuerSel'); if (typeof bk.onchange === 'function') { bk.onchange({target:{value:'Amex'}}); clicks++; check(tb.dataset.tab + ' issuer'); bk.onchange = null; }
     const q = __el('q'); if (typeof q.oninput === 'function') { q.oninput({target:{value:'amex', selectionStart:4}}); clicks++; check(tb.dataset.tab + ' search'); q.oninput = null; }
     reset(tb.dataset.tab);
   }

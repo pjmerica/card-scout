@@ -321,6 +321,18 @@ def test_page_json_cannot_leave_its_script_tag():
     assert "<" not in out and json.loads(out) == data
 
 
+def test_issuer():
+    for name, bank in {"Hilton Honors American Express Card": "Amex", "Delta SkyMiles® Gold American Express Card": "Amex",
+                       "Ink Business Unlimited® Credit Card": "Chase", "United Quest℠ Card": "Chase", "Marriott Bonvoy Bold® Credit Card": "Chase",
+                       "Marriott Bonvoy Brilliant® American Express® Card": "Amex", "Citi® / AAdvantage® Globe™ Mastercard®": "Citi",
+                       "Citizens Summit™ World Mastercard®": "Other", "Atmos™ Rewards Summit Visa Infinite® credit card": "Bank of America",
+                       "avianca lifemiles American Express® Card": "Other", "USAA Cashback Rewards Plus American Express® Credit Card": "Other",
+                       "U.S. Bank Altitude® Go Visa Signature® Card": "U.S. Bank", "Korean Air SKYPASS Visa issued by US Bank": "U.S. Bank",
+                       "Wells Fargo Choice Privileges Mastercard": "Wells Fargo", "Discover it®": "Discover", "Bilt Blue Card": "Other",
+                       "The Hawaiian Airlines® Business MasterCard® issued by Barclays": "Barclays", "Huntington Voice": "Other"}.items():
+        assert cards.issuer(name) == bank, (name, cards.issuer(name))
+
+
 def test_rakuten_elevated():
     h = {"offers": {}, "rakuten": {"macys": {"rates": [["2026-11-01T00:00:00+00:00", 2.0], ["2026-11-02T00:00:00+00:00", 2.0]]}},
          "news": {}, "runs": ["x"]}
@@ -563,14 +575,15 @@ def test_old_posts_from_a_new_feed_are_not_new():
     history.apply_news(h, [old, fresh])
     assert not old.is_new and fresh.is_new
 
+
 if __name__ == "__main__":
-    fails = 0
-    for name, fn in list(globals().items()):
-        if name.startswith("test_"):
-            try:
-                fn()
-                print("ok  ", name)
-            except AssertionError as e:
-                fails += 1
-                print("FAIL", name, e)
+    tests, fails = [(n, f) for n, f in list(globals().items()) if n.startswith("test_")], 0
+    for name, fn in tests:
+        try:
+            fn()
+            print("ok  ", name)
+        except Exception as e:  # noqa: BLE001 - a crash in one test shouldn't hide the others
+            fails += 1
+            print("FAIL", name, type(e).__name__, e)
+    print(f"{len(tests) - fails} passed, {fails} failed")
     sys.exit(1 if fails else 0)

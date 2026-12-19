@@ -237,7 +237,7 @@ def write_outputs(offers, rates, items, status, hist, extra=None) -> Path:
         "deal_scout_url": DEAL_SCOUT_URL,
     }
     (SITE / "cards.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    cols = ["score", "name", "business", "offer", "value", "value_is_estimate", "spend", "months", "spend_full", "annual_fee",
+    cols = ["score", "name", "issuer", "business", "offer", "value", "value_is_estimate", "spend", "months", "spend_full", "annual_fee",
             "fee_waived", "expires", "doc_pick", "elevated", "value_up", "new_offer", "targeted", "clothing_perk", "reasons", "link"]
     with open(SITE / "offers.csv", "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
