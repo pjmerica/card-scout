@@ -11,6 +11,7 @@ on:
         default: false
   push:
     branches: [main]
+    paths-ignore: ["**.md"]  # a change to the docs alone doesn't re-scrape and redeploy
 
 permissions:
   contents: read

@@ -1,6 +1,6 @@
 # Card Scout: handoff
 
-**Written:** 2026-11-18 · **Updated:** 2026-12-16 (spend, fee and end dates for every card; ended offers removed; Rakuten's card bonuses; Rakuten title fix) · **Owner:** pjmerica · **Local path:** `C:\Users\pjmer\Documents\card-scout`
+**Written:** 2026-11-18 · **Updated:** 2026-12-19 (Rakuten reader for its new page layout; What changed tab, feed and CSVs; bank filter, sorting and My cards; badges that last a week; phone layout; §2b lists the page's features) · **Owner:** pjmerica · **Local path:** `C:\Users\pjmer\Documents\card-scout`
 **Repo:** https://github.com/pjmerica/card-scout · **Live:** https://pjmerica.github.io/card-scout/
 
 Everything you need to keep this running, change it, or extend it.
@@ -38,8 +38,8 @@ Black Friday timing, and offers reachable with holiday spending.
 | Task | Command / place |
 |---|---|
 | Run locally | `py -X utf8 card_scout.py --open` (or `run_card_scout.bat`). Takes about 20 s |
-| Tests | `py -X utf8 tests/test_cards.py` (30 logic tests) · `node tests/smoke.js site/index.html` (renders every tab and filter against fresh data, then clicks every tab, chip and button; fails on a throw, empty output, `undefined` or `NaN`) |
-| Deploy | `.github/workflows/cards.yml`: on push to `main`, every 4 h (`43 */4 * * *`), or manually (`gh workflow run cards.yml`). Steps: tests → scrape → smoke test → job summary → health (always) → Pages deploy. **A failing test or smoke test blocks the deploy**, so the live site keeps its last good version |
+| Tests | `py -X utf8 tests/test_cards.py` (43 logic tests; the last line is "43 passed, 0 failed") · `node tests/smoke.js site/index.html` (renders every tab and filter against fresh data, then clicks every tab, chip and button; fails on a throw, empty output, `undefined` or `NaN`) |
+| Deploy | `.github/workflows/cards.yml`: on push to `main` (not for `.md` files alone), every 4 h (`43 */4 * * *`), or manually (`gh workflow run cards.yml`). Steps: tests → scrape → smoke test → job summary → health (always) → Pages deploy. **A failing test or smoke test blocks the deploy**, so the live site keeps its last good version |
 | Builds started by a push | Reuse store rates read less than 90 minutes ago (`REUSE_PORTAL_MIN`, `card_scout.recent_portal_rates`), so a page change doesn't re-read about 230 store pages. `cards.json` → `portals_read` says when each portal was really read. Scheduled and manual builds always read |
 | Refresh from the owner's PC | Since 2026-11-27 (owner: "yeah do that"): GitHub ran the 4-hourly schedule only every 8–13 h (the data was 12 h old), so the Windows scheduled task `DealScout-Refresh` on the owner's PC also starts `cards.yml` (`gh workflow run`) when the live `cards.json` is 230+ min old and no run is queued or running. The script is Deal Scout's `tools/pc_refresh.py` (one task for both sites; log `%LOCALAPPDATA%\DealScout\pc_refresh.log`). Every 30 min while the owner is logged in and the PC is awake, until 2027-01-18. `cards.json` must keep `"generated"` as its first key (the script reads only the first 400 bytes). Remove: `Unregister-ScheduledTask -TaskName DealScout-Refresh -Confirm:$false` (that also stops Deal Scout's) |
 | Health issue | `tools/health.py` (§4c). Test the alert with `gh workflow run cards.yml -f health_test=true`; the next normal run closes the issue |
@@ -48,6 +48,19 @@ Black Friday timing, and offers reachable with holiday spending.
 
 Windows notes: use `py`, not `python`. Pass `-X utf8` or the console's cp1252 encoding crashes on characters like ‑ and ®.
 The script also reconfigures stdout itself. `py -I` (isolated) ignores `PYTHONIOENCODING`.
+In Git Bash on the owner's PC, a Python process sometimes reports its exit before its output or files have landed
+(2026-12-19). In a script, wait for the tool's own last line ("N passed", "Page: ...", "smoke OK"), not for the exit code.
+
+## 2b. What the page can do (`template.html`)
+- **Address:** the tab and its filters are in the hash (`#offers?bank=Chase&sort=back`), written by `toHash()` and read by
+  `fromHash()`. A new filter needs a line in `PARAMS` and `TAB_PARAMS`, and a default in `state`.
+- **Sign-up offers:** sort (`SORTS`), bank menu (`cards.ISSUERS`, first match wins, unknown = "Other banks"), "% back" = value ÷
+  the spend the full bonus needs, and **My cards**: marked cards are hidden from the list. They live in the browser's
+  localStorage (`cs-have`) and are never sent or published.
+- **What changed:** `changes.build()`, also published as `feed.xml` and `changes.csv`.
+- **Phones (560px and under):** tables turn into cards in CSS; `labelCells()` copies each column's title onto its cells.
+  Explanations go through `note()`, which folds them.
+- **Notices:** a page older than 24 hours says so (`staleNote`), and a portal that can't be read shows its last known rates.
 
 ---
 
