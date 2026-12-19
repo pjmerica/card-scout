@@ -141,7 +141,7 @@ const TABS=[{id:'offers',label:'💳 Sign-up offers'},{id:'changes',label:'📈 
   {id:'playbook',label:'📋 Playbook'},{id:'how',label:'⚙️ How it works'}];
 const BANK_SECS=[['all','All'],['checking','Checking'],['savings','Savings'],['business','Business'],['state','State & local']];
 const NEWS_CATS=['Shopping & Card-Linked Offers','Sign-up Bonuses','Bank & Brokerage Bonuses','Points, Awards & Transfers','Card & Points News'];
-let state={tab:'offers',issuer:'',mine:false,q:'',cardType:'personal',limit:50,cats:new Set(),newOnly:false,noFee:false,reachable:false,
+let state={cbMin:'0',cbElev:false,cbSort:'rate',tab:'offers',issuer:'',mine:false,q:'',cardType:'personal',limit:50,cats:new Set(),newOnly:false,noFee:false,reachable:false,
   sort:'rank',bankSec:'all',st:'',noDD:false,bankSort:'doc'};
 const START={...state};
 try{const s=localStorage.getItem('cs-state'); if(s) state.st=s;}catch(e){}
@@ -152,8 +152,8 @@ const toggleHave=n=>{have.has(n)?have.delete(n):have.add(n); try{localStorage.se
 // The address holds the tab and its filters (#offers?bank=Chase&sort=back), so a view can be bookmarked or sent, and the
 // back button moves between tabs. state key -> [name in the address, allowed values]
 const PARAMS={q:['q'],cardType:['type',['personal','business']],issuer:['bank'],sort:['sort',['rank','value','back','spend','fee','ends']],
-  noFee:['nofee'],reachable:['spend5k'],mine:['mine'],newOnly:['new'],bankSec:['account',BANK_SECS.map(x=>x[0])],st:['state'],noDD:['nodd'],bankSort:['by',['doc','amount']]};
-const TAB_PARAMS={offers:['q','cardType','issuer','sort','noFee','reachable','mine'],news:['q','newOnly'],bank:['q','bankSec','st','noDD','bankSort']};
+  noFee:['nofee'],reachable:['spend5k'],mine:['mine'],newOnly:['new'],bankSec:['account',BANK_SECS.map(x=>x[0])],st:['state'],noDD:['nodd'],bankSort:['by',['doc','amount']],cbMin:['min',['0','5','10']],cbElev:['elevated'],cbSort:['order',['rate','name']]};
+const TAB_PARAMS={offers:['q','cardType','issuer','sort','noFee','reachable','mine'],news:['q','newOnly'],cashback:['q','cbMin','cbElev','cbSort'],bank:['q','bankSec','st','noDD','bankSort']};
 function toHash(){
   const p=new URLSearchParams();
   for(const k of TAB_PARAMS[state.tab]||['q']) if(state[k]!==START[k]) p.set(PARAMS[k][0],state[k]===true?'1':state[k]);
@@ -333,7 +333,8 @@ function renderCashback(main){
   old.forEach(([p,k])=>{const at=new Map(rows.map(r=>[r.query,r]));
     k.rates.forEach(x=>{let r=at.get(x.query); if(!r){r={store:x.store,query:x.query,best:null,best_pct:0}; rows.push(r);}
       if(!r[p]) r[p]={rate:x.rate,pct:x.pct,url:x.url,old:k.read};});});
-  rows=rows.filter(r=>matchQ(r.store));
+  rows=rows.filter(r=>matchQ(r.store)&&r.best_pct>=+state.cbMin&&(!state.cbElev||r.elevated));
+  if(state.cbSort==='name') rows.sort((a,b)=>a.store.localeCompare(b.store,undefined,{sensitivity:'base'}));
   // "usual" / "high" only when they add something (a portal's first runs have usual = now = high)
   const hist=x=>[x.usual!=null&&x.usual!==x.pct?`usual ${x.usual}%`:'',x.max_seen!=null&&x.max_seen>Math.max(x.pct,x.usual??0)?`high ${x.max_seen}%`:''].filter(Boolean).join(' · ');
   const cell=(r,p)=>{const x=r[p]; if(!x) return '<td class="n"><small>not listed</small></td>';
@@ -341,13 +342,19 @@ function renderCashback(main){
     const best=r.best&&r.best.toLowerCase()===p&&x.pct>0;
     return `<td class="n${best?' best':''}"><a href="${href(x.url)}" target="_blank" rel="noopener"><b>${esc(x.rate)}</b></a>${x.elevated?' <span class="b good">Elevated</span>':''}
       ${hist(x)?`<br><small>${hist(x)}</small>`:''}</td>`;};
-  main.innerHTML=`<div class="controls"><input type="search" id="q" placeholder="Search stores…" value="${esc(state.q)}"></div>
+  main.innerHTML=`<div class="controls"><input type="search" id="q" placeholder="Search stores…" value="${esc(state.q)}">
+      <div class="seg" role="group" aria-label="Lowest rate">${[['0','Any rate'],['5','5%+'],['10','10%+']].map(([v,l])=>`<button data-v="${v}" aria-pressed="${state.cbMin===v}">${l}</button>`).join('')}</div>
+      <div class="seg"><button id="cbElev" aria-pressed="${state.cbElev}">Elevated only</button></div>
+      <div class="seg"><button id="cbSort" aria-pressed="${state.cbSort==='name'}">A–Z</button></div></div>
     ${old.map(([p,k])=>`<div class="notice">${PORTAL_NAMES[p]||esc(p)} couldn't be read in the last update. Its rates here are from ${esc(fmtWhen(k.read))}, so check before you buy.</div>`).join('')}
     ${note(`Cash back at clothing and department stores from two portals, read live: <b>Rakuten</b> and <b>BeFrugal</b>. The higher rate is shaded. <b>Elevated</b> means above that store's usual rate in Card Scout's history. Rakuten can pay in Amex Membership Rewards points instead of cash if you link an eligible Amex card. Click through the portal, then pay with your best card and add any card-linked offer (see the Playbook). TopCashback and Capital One Shopping can't be read by a script, so check them by hand for big purchases.`)}
     <div class="tblwrap"><table><thead><tr><th>Store</th><th class="n">Rakuten</th><th class="n">BeFrugal</th><th class="n">Best</th></tr></thead><tbody>
     ${rows.map(r=>`<tr><td>${esc(r.store)}${r.best_pct>=8?' <span class="b acc">Strong</span>':''}</td>${cell(r,'rakuten')}${cell(r,'befrugal')}
       <td class="n">${r.best?`<b>${r.best_pct}%</b><br><small>${esc(r.best)}</small>`:'<small>none</small>'}</td></tr>`).join('')||'<tr><td colspan="4" class="empty">No stores match.</td></tr>'}
     </tbody></table></div>`;
+  main.querySelectorAll('.seg button[data-v]').forEach(b=>b.onclick=()=>{state.cbMin=b.dataset.v;render();});
+  document.getElementById('cbElev').onclick=()=>{state.cbElev=!state.cbElev;render();};
+  document.getElementById('cbSort').onclick=()=>{state.cbSort=state.cbSort==='name'?'rate':'name';render();};
   bindSearch();
 }
 const fmtDate=d=>d?new Date(d+'T12:00:00').toLocaleDateString([], {month:'short',day:'numeric'}):'';

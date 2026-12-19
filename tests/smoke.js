@@ -44,11 +44,11 @@ const harness = `
     return h;
   };
   const reset = (tab) => Object.assign(state, {tab, q:'', cardType:'personal', limit:50, cats:new Set(), newOnly:false, noFee:false, reachable:false,
-                                               bankSec:'all', st:'', noDD:false, bankSort:'doc', sort:'rank', issuer:'', mine:false});
+                                               bankSec:'all', st:'', noDD:false, bankSort:'doc', sort:'rank', issuer:'', mine:false, cbMin:'0', cbElev:false, cbSort:'rate'});
   const firstProg = (DATA.transfers || [])[0];
   const variants = [{}, {cardType:'business'}, {noFee:true}, {reachable:true}, {q:'chase'}, {newOnly:true},
                     {cats:new Set(['Shopping & Card-Linked Offers'])}, {cats:new Set([firstProg ? firstProg.from : 'x'])},
-                    {mine:true}, {issuer:'Chase'}, {issuer:'Discover', cardType:'business'}, {sort:'value'}, {sort:'back'}, {sort:'spend'}, {sort:'fee', cardType:'business'}, {sort:'ends'}, {bankSec:'state'}, {cats:new Set(['Worse'])}, {bankSec:'business', noDD:true}, {st:'MI'}, {st:'CA', bankSort:'amount'}, {limit:1000}];
+                    {mine:true}, {cbMin:'10'}, {cbElev:true, cbSort:'name'}, {issuer:'Chase'}, {issuer:'Discover', cardType:'business'}, {sort:'value'}, {sort:'back'}, {sort:'spend'}, {sort:'fee', cardType:'business'}, {sort:'ends'}, {bankSec:'state'}, {cats:new Set(['Worse'])}, {bankSec:'business', noDD:true}, {st:'MI'}, {st:'CA', bankSort:'amount'}, {limit:1000}];
   for (const t of TABS) for (const v of variants) { reset(t.id); Object.assign(state, v); render(); out[t.id] = check(t.id + ' ' + JSON.stringify(v)).length; }
 
   // scraped text must not become markup, and a javascript: link must not be clickable
@@ -74,7 +74,7 @@ const harness = `
   toggleHave(first); reset('offers'); if (!listed().includes(first)) throw new Error('unmarking did not bring the card back');
 
   // a view survives the trip through the address bar, and a bad address changes nothing it shouldn't
-  for (const v of [{tab:'offers'}, {tab:'offers', issuer:'U.S. Bank', sort:'back', noFee:true, cardType:'business', q:'a&b=c'}, {tab:'bank', st:'MI', noDD:true, bankSec:'state'},
+  for (const v of [{tab:'offers'}, {tab:'offers', issuer:'U.S. Bank', sort:'back', noFee:true, cardType:'business', q:'a&b=c'}, {tab:'cashback', cbMin:'5', cbElev:true, cbSort:'name'}, {tab:'bank', st:'MI', noDD:true, bankSec:'state'},
                    {tab:'news', newOnly:true, cats:new Set(['Points, Awards & Transfers'])}]) {
     reset('offers'); Object.assign(state, v); const h = toHash();
     reset('how'); if (!fromHash(h) || toHash() !== h) throw new Error('address round trip: ' + h + ' -> ' + toHash());
@@ -95,6 +95,11 @@ const harness = `
 
   if (staleNote(5) || staleNote(23.9) || !/ 1 day\./.test(staleNote(25)) || !/ 3 days\./.test(staleNote(80))) throw new Error('old-page notice');
 
+  const stores = v => { reset('cashback'); Object.assign(state, v); render(); return (document.getElementById('main').innerHTML.match(/<tr><td>/g) || []).length; };
+  const want = n => DATA.portals.filter(r => r.best_pct >= n).length;
+  if (stores({}) !== want(-1) || stores({cbMin:'5'}) !== want(5) || stores({cbMin:'10'}) !== want(10)
+      || stores({cbElev:true}) !== DATA.portals.filter(r => r.elevated).length) throw new Error('cash back filters');
+
   let clicks = 0;
   const click = (b, label) => { if (b && typeof b.onclick === 'function') { b.onclick(); clicks++; check('after click ' + label); } };
   renderTabs();
@@ -103,7 +108,7 @@ const harness = `
     click(tb, 'tab ' + tb.dataset.tab);
     const before = __lastLists.length; render();
     for (const l of __lastLists.slice(before).map(x => x.slice())) for (const b of l) { click(b, tb.dataset.tab + ' ' + JSON.stringify(b.dataset)); reset(tb.dataset.tab); render(); }
-    for (const id of ['mineBtn', 'noFee', 'reach', 'newBtn', 'noDD', 'bankSort', 'more']) { const e = __el(id); click(e, tb.dataset.tab + ' #' + id); e.onclick = null; }
+    for (const id of ['cbElev', 'cbSort', 'mineBtn', 'noFee', 'reach', 'newBtn', 'noDD', 'bankSort', 'more']) { const e = __el(id); click(e, tb.dataset.tab + ' #' + id); e.onclick = null; }
     const sel = __el('stSel'); if (typeof sel.onchange === 'function') { sel.onchange({target:{value:'NY'}}); clicks++; check(tb.dataset.tab + ' state select'); sel.onchange = null; }
     const so = __el('sortSel'); if (typeof so.onchange === 'function') { so.onchange({target:{value:'back'}}); clicks++; check(tb.dataset.tab + ' sort'); so.onchange = null; }
     const bk = __el('issuerSel'); if (typeof bk.onchange === 'function') { bk.onchange({target:{value:'Amex'}}); clicks++; check(tb.dataset.tab + ' issuer'); bk.onchange = null; }
