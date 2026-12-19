@@ -93,6 +93,8 @@ const harness = `
   if (!/Rakuten couldn't be read/.test(ch) || !ch.includes('12%</a><br><small>on ') || !ch.includes('Qq Only Rakuten') || !ch.includes('<b>3%</b><br><small>BeFrugal')) throw new Error('old portal rates: ' + ch.slice(0, 900));
   [DATA.portals, DATA.last_known] = keep;
 
+  if (staleNote(5) || staleNote(23.9) || !/ 1 day\./.test(staleNote(25)) || !/ 3 days\./.test(staleNote(80))) throw new Error('old-page notice');
+
   let clicks = 0;
   const click = (b, label) => { if (b && typeof b.onclick === 'function') { b.onclick(); clicks++; check('after click ' + label); } };
   renderTabs();

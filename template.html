@@ -116,6 +116,7 @@ details.section-note summary{cursor:pointer;color:var(--accent)}details.section-
     </div>
     <div class="stats" id="stats"></div>
   </header>
+  <div id="stale"></div>
   <nav class="tabs" role="tablist" id="tabs"></nav>
   <main id="main"></main>
   <footer>Card values are estimates, and offers change or end without notice. Read the issuer's terms before applying. Never carry a balance for rewards.
@@ -181,9 +182,16 @@ function labelCells(){
     t.querySelectorAll('tbody tr').forEach(r=>[...r.children].forEach((c,i)=>{if(i!==main&&heads[i]&&c.colSpan===1&&c.textContent.trim()) c.dataset.l=heads[i];}));});
 }
 
+// updates come every few hours; after a day without one (a broken build, or the planned stop in January) say so
+function staleNote(hours){
+  if(!(hours>=24)) return '';
+  const d=Math.floor(hours/24);
+  return `<div class="notice"><b>This page hasn't been updated for ${d} day${d>1?'s':''}.</b> Offers and rates may have changed or ended since. Check the bank's own page before you apply.</div>`;
+}
 function header(){
   document.getElementById('dsLink').href=DATA.deal_scout_url;
   document.getElementById('updated').textContent='Updated '+new Date(DATA.generated).toLocaleString([], {dateStyle:'medium',timeStyle:'short'})+'.';
+  document.getElementById('stale').innerHTML=staleNote((Date.now()-new Date(DATA.generated))/36e5);
   const c=DATA.counts;
   document.getElementById('stats').innerHTML=[[c.personal,'personal card offers'],[c.business,'business card offers'],
     [c.changes_week,'changes this week'],[c.news,'news & offers'],[c.portal_stores??c.rakuten,'stores with cash back'],
