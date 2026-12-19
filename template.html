@@ -81,6 +81,7 @@ td small{color:var(--muted)}
 .play .n{display:inline-flex;width:24px;height:24px;border-radius:50%;background:var(--accent-soft);color:var(--accent);align-items:center;justify-content:center;font-size:12px;font-weight:700;margin-right:8px}
 .ok{color:var(--good)}.bad{color:var(--warn)}
 .controls select{padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--text);font-size:14px}
+.have{border:0;background:none;color:var(--muted);font-size:12px;padding:2px 0;cursor:pointer;text-decoration:underline}
 td.best{background:var(--good-soft)}td.best b{color:var(--good)}
 footer{color:var(--muted);font-size:13px;padding:14px 0 40px;border-top:1px solid var(--line)}
 footer a{color:var(--accent)}
@@ -126,10 +127,13 @@ const TABS=[{id:'offers',label:'💳 Sign-up offers'},{id:'changes',label:'📈 
   {id:'playbook',label:'📋 Playbook'},{id:'how',label:'⚙️ How it works'}];
 const BANK_SECS=[['all','All'],['checking','Checking'],['savings','Savings'],['business','Business'],['state','State & local']];
 const NEWS_CATS=['Shopping & Card-Linked Offers','Sign-up Bonuses','Bank & Brokerage Bonuses','Points, Awards & Transfers','Card & Points News'];
-let state={tab:'offers',issuer:'',q:'',cardType:'personal',limit:50,cats:new Set(),newOnly:false,noFee:false,reachable:false,
+let state={tab:'offers',issuer:'',mine:false,q:'',cardType:'personal',limit:50,cats:new Set(),newOnly:false,noFee:false,reachable:false,
   sort:'rank',bankSec:'all',st:'',noDD:false,bankSort:'doc'};
 try{const s=localStorage.getItem('cs-state'); if(s) state.st=s;}catch(e){}
 try{const t=localStorage.getItem('cs-tab'); if(TABS.some(x=>x.id===t)) state.tab=t;}catch(e){}
+// cards you marked "I have this": kept in this browser only
+let have=new Set(); try{have=new Set(JSON.parse(localStorage.getItem('cs-have')||'[]'))}catch(e){}
+const toggleHave=n=>{have.has(n)?have.delete(n):have.add(n); try{localStorage.setItem('cs-have',JSON.stringify([...have]))}catch(e){}};
 const matchQ=t=>!state.q.trim()||t.toLowerCase().includes(state.q.trim().toLowerCase());
 
 function header(){
@@ -164,6 +168,8 @@ function renderOffers(main){
   const today=new Date().toLocaleDateString('en-CA');
   const days=iso=>Math.round((new Date(iso+'T12:00:00')-new Date(today+'T12:00:00'))/864e5);
   let list=DATA.offers.filter(o=>(state.cardType==='business')===!!o.business&&!(o.expires&&o.expires<today)).filter(o=>matchQ(o.name+' '+o.offer));
+  const mine=list.filter(o=>have.has(o.name)).length;
+  list=list.filter(o=>have.has(o.name)===state.mine);
   // the menu counts the cards each bank has in this personal / business list
   const banks={}; list.forEach(o=>{const i=o.issuer||'Other'; banks[i]=(banks[i]||0)+1;});
   if(state.issuer) list=list.filter(o=>(o.issuer||'Other')===state.issuer);
@@ -181,6 +187,7 @@ function renderOffers(main){
       <div class="seg" role="group" aria-label="Card type"><button data-v="personal" aria-pressed="${state.cardType==='personal'}">Personal</button><button data-v="business" aria-pressed="${state.cardType==='business'}">Business</button></div>
       <div class="seg"><button id="noFee" aria-pressed="${state.noFee}">No fee yr 1</button></div>
       <div class="seg"><button id="reach" aria-pressed="${state.reachable}">Min spend ≤ $5k</button></div>
+      <div class="seg"><button id="mineBtn" aria-pressed="${state.mine}" title="Cards you marked as yours. They're hidden from the list, and kept only in this browser.">My cards (${mine})</button></div>
       <select id="issuerSel" aria-label="Bank"><option value="">Any bank</option>${Object.keys(banks).concat(state.issuer&&!banks[state.issuer]?[state.issuer]:[]).sort((a,b)=>(a==='Other')-(b==='Other')||a.localeCompare(b)).map(i=>`<option value="${esc(i)}"${state.issuer===i?' selected':''}>${esc(i==='Other'?'Other banks':i)} (${banks[i]||0})</option>`).join('')}</select>
       <select id="sortSel" aria-label="Sort by">${Object.entries(SORTS).map(([v,[l]])=>`<option value="${v}"${state.sort===v?' selected':''}>Sort: ${l}</option>`).join('')}</select>
     </div>
@@ -188,14 +195,16 @@ function renderOffers(main){
     <div class="tblwrap"><table><thead><tr><th>#</th><th>Card</th><th>Offer</th><th class="n">1st-yr value</th><th class="n">Min spend</th><th class="n">Annual fee</th><th>Why it ranks</th></tr></thead><tbody>
     ${list.slice(0,state.limit).map((o,n)=>`<tr><td class="n">${n+1}</td>
       <td><a href="${href(o.link)}" target="_blank" rel="noopener"><b>${esc(o.name)}</b></a><br>
-        ${o.value_up?'<span class="b good">Value up</span> ':''}${o.new_offer?'<span class="b new">New</span> ':''}${o.elevated?'<span class="b good">Elevated</span> ':''}${o.doc_pick?'<span class="b acc">DoC pick</span> ':''}${o.targeted?'<span class="b warn">Targeted</span> ':''}${o.clothing_perk?'<span class="b">Shopping perk</span>':''}</td>
+        ${o.value_up?'<span class="b good">Value up</span> ':''}${o.new_offer?'<span class="b new">New</span> ':''}${o.elevated?'<span class="b good">Elevated</span> ':''}${o.doc_pick?'<span class="b acc">DoC pick</span> ':''}${o.targeted?'<span class="b warn">Targeted</span> ':''}${o.clothing_perk?'<span class="b">Shopping perk</span> ':''}<button class="have" data-have="${esc(o.name)}">${have.has(o.name)?'Not my card':'I have this'}</button></td>
       <td title="${esc(o.terms||'')}">${esc(o.offer)}${portal(o)}${ends(o)}</td><td class="n"><b>${o.value?'$'+o.value.toLocaleString():''}</b>${o.value_is_estimate&&o.value?' <small>est.</small>':''}${o.portal&&!o.portal.up_to?`<br><small>incl. $${o.portal.amount} ${esc(o.portal.portal)}</small>`:''}</td>
       <td class="n">${spend(o)}</td><td class="n">${fee(o)}</td>
-      <td><small>${esc(o.reasons.slice(1).join(' · '))}</small>${o.details?`<br><small title="${esc(o.details)}">Credits: ${esc(o.details.slice(0,120))}${o.details.length>120?'…':''}</small>`:''}</td></tr>`).join('')||'<tr><td colspan="7" class="empty">No cards match.</td></tr>'}
+      <td><small>${esc(o.reasons.slice(1).join(' · '))}</small>${o.details?`<br><small title="${esc(o.details)}">Credits: ${esc(o.details.slice(0,120))}${o.details.length>120?'…':''}</small>`:''}</td></tr>`).join('')||`<tr><td colspan="7" class="empty">${state.mine?'No cards marked as yours here. Use "I have this" under a card to hide it from the list.':'No cards match.'}</td></tr>`}
     </tbody></table></div>
     ${list.length>state.limit?`<button class="more" id="more">Show more (${list.length-state.limit} left)</button>`:''}`;
   main.querySelectorAll('.seg button[data-v]').forEach(b=>b.onclick=()=>{state.cardType=b.dataset.v;state.limit=50;render();});
   document.getElementById('noFee').onclick=()=>{state.noFee=!state.noFee;render();};
+  main.querySelectorAll('button[data-have]').forEach(b=>b.onclick=()=>{toggleHave(b.dataset.have);render();});
+  document.getElementById('mineBtn').onclick=()=>{state.mine=!state.mine;state.limit=50;render();};
   document.getElementById('issuerSel').onchange=e=>{state.issuer=e.target.value;state.limit=50;render();};
   document.getElementById('sortSel').onchange=e=>{state.sort=e.target.value;state.limit=50;render();};
   document.getElementById('reach').onclick=()=>{state.reachable=!state.reachable;render();};

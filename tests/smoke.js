@@ -16,6 +16,7 @@ function qsa(sel) {
   let src, re, key;
   if (sel === '#tabs button') { src = el('tabs').innerHTML; re = /data-tab="([^"]*)"/g; key = 'tab'; }
   else if (sel.includes('[data-v]')) { src = el('main').innerHTML; re = /<button[^>]*data-v="([^"]*)"/g; key = 'v'; }
+  else if (sel.includes('[data-have]')) { src = el('main').innerHTML; re = /data-have="([^"]*)"/g; key = 'have'; }
   else if (sel === '.chip') { src = el('main').innerHTML; re = /class="chip[^"]*" data-v="([^"]*)"/g; key = 'v'; }
   else return [];
   const out = [...src.matchAll(re)].map(m => ({ dataset: { [key]: unesc(m[1]) }, onclick: null }));
@@ -42,11 +43,11 @@ const harness = `
     return h;
   };
   const reset = (tab) => Object.assign(state, {tab, q:'', cardType:'personal', limit:50, cats:new Set(), newOnly:false, noFee:false, reachable:false,
-                                               bankSec:'all', st:'', noDD:false, bankSort:'doc', sort:'rank', issuer:''});
+                                               bankSec:'all', st:'', noDD:false, bankSort:'doc', sort:'rank', issuer:'', mine:false});
   const firstProg = (DATA.transfers || [])[0];
   const variants = [{}, {cardType:'business'}, {noFee:true}, {reachable:true}, {q:'chase'}, {newOnly:true},
                     {cats:new Set(['Shopping & Card-Linked Offers'])}, {cats:new Set([firstProg ? firstProg.from : 'x'])},
-                    {issuer:'Chase'}, {issuer:'Discover', cardType:'business'}, {sort:'value'}, {sort:'back'}, {sort:'spend'}, {sort:'fee', cardType:'business'}, {sort:'ends'}, {bankSec:'state'}, {cats:new Set(['Worse'])}, {bankSec:'business', noDD:true}, {st:'MI'}, {st:'CA', bankSort:'amount'}, {limit:1000}];
+                    {mine:true}, {issuer:'Chase'}, {issuer:'Discover', cardType:'business'}, {sort:'value'}, {sort:'back'}, {sort:'spend'}, {sort:'fee', cardType:'business'}, {sort:'ends'}, {bankSec:'state'}, {cats:new Set(['Worse'])}, {bankSec:'business', noDD:true}, {st:'MI'}, {st:'CA', bankSort:'amount'}, {limit:1000}];
   for (const t of TABS) for (const v of variants) { reset(t.id); Object.assign(state, v); render(); out[t.id] = check(t.id + ' ' + JSON.stringify(v)).length; }
 
   // scraped text must not become markup, and a javascript: link must not be clickable
@@ -64,6 +65,13 @@ const harness = `
   const ends = by('ends').map(o => o.expires).filter(Boolean);
   if (ends.join() !== [...ends].sort().join() || (ends.length && !by('ends')[0].expires)) throw new Error('end date sort');
 
+  // a card marked as yours leaves the list, shows under My cards, and comes back
+  const first = cards[0].name, listed = () => { render(); return __lastLists.at(-1).filter(b => b.dataset.have).map(b => b.dataset.have); };
+  reset('offers'); if (!listed().includes(first)) throw new Error('first card not listed');
+  toggleHave(first); if (listed().includes(first)) throw new Error('a card marked as yours is still listed');
+  state.mine = true; if (listed().join() !== first) throw new Error('My cards should list exactly the marked card');
+  toggleHave(first); reset('offers'); if (!listed().includes(first)) throw new Error('unmarking did not bring the card back');
+
   let clicks = 0;
   const click = (b, label) => { if (b && typeof b.onclick === 'function') { b.onclick(); clicks++; check('after click ' + label); } };
   renderTabs();
@@ -72,7 +80,7 @@ const harness = `
     click(tb, 'tab ' + tb.dataset.tab);
     const before = __lastLists.length; render();
     for (const l of __lastLists.slice(before).map(x => x.slice())) for (const b of l) { click(b, tb.dataset.tab + ' ' + JSON.stringify(b.dataset)); reset(tb.dataset.tab); render(); }
-    for (const id of ['noFee', 'reach', 'newBtn', 'noDD', 'bankSort', 'more']) { const e = __el(id); click(e, tb.dataset.tab + ' #' + id); e.onclick = null; }
+    for (const id of ['mineBtn', 'noFee', 'reach', 'newBtn', 'noDD', 'bankSort', 'more']) { const e = __el(id); click(e, tb.dataset.tab + ' #' + id); e.onclick = null; }
     const sel = __el('stSel'); if (typeof sel.onchange === 'function') { sel.onchange({target:{value:'NY'}}); clicks++; check(tb.dataset.tab + ' state select'); sel.onchange = null; }
     const so = __el('sortSel'); if (typeof so.onchange === 'function') { so.onchange({target:{value:'back'}}); clicks++; check(tb.dataset.tab + ' sort'); so.onchange = null; }
     const bk = __el('issuerSel'); if (typeof bk.onchange === 'function') { bk.onchange({target:{value:'Amex'}}); clicks++; check(tb.dataset.tab + ' issuer'); bk.onchange = null; }
