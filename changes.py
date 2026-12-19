@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import xml.etree.ElementTree as ET
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import cards
 from models import NOW
@@ -16,7 +16,8 @@ MIN_DOLLARS, MIN_SHARE = 25, 0.05  # smaller moves in a value estimate aren't ne
 
 
 def _event(when: str, kind: str, what: str, name: str, **kw) -> dict:
-    return {"date": when[:10], "kind": kind, "what": what, "name": name, "was": None, "now": None, "detail": "", "link": ""} | kw
+    day = cards.us_date(datetime.fromisoformat(when)).isoformat() if "T" in when else when  # 8 pm Eastern is tomorrow in UTC
+    return {"date": day, "kind": kind, "what": what, "name": name, "was": None, "now": None, "detail": "", "link": ""} | kw
 
 
 def _moves(series: list, since: str):
@@ -31,6 +32,9 @@ def _last_per_day(events: list[dict]) -> list[dict]:
     out: dict[tuple, dict] = {}
     for e in events:
         k = (e["date"], e["what"], e["name"])
+        if k in out and out[k]["kind"] == "new" and e["kind"] != "ended":
+            out[k] |= {"now": e["now"], "detail": e["detail"] or out[k]["detail"]}  # it appeared today: still new
+            continue
         if k in out and e["was"] is not None and out[k]["was"] is not None:
             e = e | {"was": out[k]["was"], "kind": "better" if (e["now"] or 0) > out[k]["was"] else "worse"}
         out[k] = e
@@ -108,7 +112,7 @@ def feed(events: list[dict], site: str) -> str:
         add(entry, "title", f"{KIND_WORDS[e['kind']]}: {e['name']}" + (f" ({move})" if move else ""))
         key = "|".join([e["date"], e["kind"], e["what"], e["name"]])  # the same change keeps its id from build to build
         add(entry, "id", f"tag:pjmerica.github.io,2026:card-scout/{hashlib.sha1(key.encode()).hexdigest()[:16]}")
-        add(entry, "updated", f"{e['date']}T12:00:00Z")
+        add(entry, "updated", f"{e['date']}T05:00:00Z")  # midnight Eastern, so never in the future
         add(entry, "link", href=e["link"] if e["link"].startswith(("http://", "https://")) else site + "#changes")
         add(entry, "summary", " · ".join(x for x in (e["what"].capitalize(), move, e["detail"]) if x))
     return '<?xml version="1.0" encoding="utf-8"?>\n' + ET.tostring(root, encoding="unicode")

@@ -15,7 +15,7 @@ import html
 import json
 import re
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from bs4 import BeautifulSoup
 
@@ -103,9 +103,14 @@ def _date(txt: str) -> str | None:
         return None
 
 
+def us_date(when: datetime) -> date:
+    """The date in US Eastern winter time (5 hours behind UTC)."""
+    return (when - timedelta(hours=5)).date()
+
+
 def today_us() -> date:
-    """Offers end at midnight US time, so the date is taken 5 hours behind UTC."""
-    return (NOW - timedelta(hours=5)).date()
+    """Offers end at midnight US time."""
+    return us_date(NOW)
 
 
 def _spend_tiers(terms: str) -> list[tuple[int, int | None]]:

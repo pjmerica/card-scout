@@ -233,7 +233,7 @@ def write_outputs(offers, rates, items, status, hist, extra=None) -> Path:
             "runs_tracked": len(hist.get("runs", [])),
             "befrugal": len(extra.get("befrugal", [])), "portal_stores": len(portals),
             "transfers": len(transfers), "bank": len(bank),
-            "changes_week": sum(1 for e in extra.get("changes", []) if e["date"] >= (NOW - timedelta(days=7)).date().isoformat()),
+            "changes_week": sum(1 for e in extra.get("changes", []) if e["date"] >= (cards.today_us() - timedelta(days=7)).isoformat()),
             "bank_new": sum(1 for b in bank if b.get("is_new")),
         },
         "offers": offers,

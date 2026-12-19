@@ -352,7 +352,7 @@ function renderCashback(main){
   // "usual" / "high" only when they add something (a portal's first runs have usual = now = high)
   const hist=x=>[x.usual!=null&&x.usual!==x.pct?`usual ${x.usual}%`:'',x.max_seen!=null&&x.max_seen>Math.max(x.pct,x.usual??0)?`high ${x.max_seen}%`:''].filter(Boolean).join(' · ');
   const cell=(r,p)=>{const x=r[p]; if(!x) return '<td class="n"><small>not listed</small></td>';
-    if(x.old) return `<td class="n"><a href="${href(x.url)}" target="_blank" rel="noopener">${esc(x.rate)}</a><br><small>on ${esc(fmtDate(x.old.slice(0,10)))}</small></td>`;
+    if(x.old) return `<td class="n"><a href="${href(x.url)}" target="_blank" rel="noopener">${esc(x.rate)}</a><br><small>on ${esc(new Date(x.old).toLocaleDateString([],{month:'short',day:'numeric'}))}</small></td>`;
     const best=r.best&&r.best.toLowerCase()===p&&x.pct>0;
     return `<td class="n${best?' best':''}"><a href="${href(x.url)}" target="_blank" rel="noopener"><b>${esc(x.rate)}</b></a>${x.elevated?' <span class="b good">Elevated</span>':''}
       ${hist(x)?`<br><small>${hist(x)}</small>`:''}</td>`;};

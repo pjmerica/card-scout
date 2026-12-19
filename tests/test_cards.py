@@ -70,7 +70,7 @@ def test_news_end_dates():
         "Chase Offers: 10% back through January 5": "2027-01-05",  # no year: the next January
         "Amex Offer ends Dec 31, 2026": "2026-12-31",
         "Ending Soon! Chase Sapphire Reserve for Business 200K": "", "Wait 1/2 months between cards": "", "Ends 13/45": "",
-        "How I saved until May 2025 on 5/24 rules": "",
+        "How I saved until May 2025 on 5/24 rules": "", "Getting through 5/24 with business cards": "", "Offer through 5/25": "2027-05-25",
     }.items():
         assert news.end_date(title, posted) == end, (title, news.end_date(title, posted))
     us = cards.today_us()
@@ -401,6 +401,16 @@ def test_last_known_rates_while_a_portal_is_down():
     h["last_good"]["rakuten"]["read"] = (NOW - datetime.timedelta(days=8)).isoformat()
     assert history.last_known(h, "rakuten", [], NOW.isoformat()) is None, "too old to show"
     assert history.last_known({}, "rakuten", [], NOW.isoformat()) is None
+
+
+def test_changes_use_us_dates_and_keep_new():
+    assert changes._event("2026-12-20T01:30:00+00:00", "new", "offer", "A")["date"] == "2026-12-19", "8:30 pm Eastern"
+    assert changes._event("2026-12-20T05:30:00+00:00", "new", "offer", "A")["date"] == "2026-12-20"
+    assert changes._event("2026-12-20", "new", "transfer bonus", "A")["date"] == "2026-12-20", "a plain date stays as stated"
+    h = {"runs": ["2026-11-18T18:00:00+00:00"], "offers": {"A": {"first": "2026-12-18T14:00:00+00:00", "last": "2026-12-19T09:00:00+00:00",
+         "offer": "80K", "values": [["2026-12-18T14:00:00+00:00", 400], ["2026-12-18T20:00:00+00:00", 600]]}}}
+    ev = changes.build(h, [{"name": "A", "link": "l", "business": False}], [], [], today=datetime.date(2026, 12, 19))
+    assert [(e["kind"], e["was"], e["now"]) for e in ev] == [("new", None, 600)], ev
 
 
 def test_feed_of_changes():

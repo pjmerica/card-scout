@@ -44,7 +44,7 @@ def end_date(title: str, posted: date) -> str:
     """The end date a title states ("Ends 6/1/27", "(12/17-12/23)", "through December 31") as ISO, or "". Without a year
     it's the first such date from a week before the post on."""
     m = END_RE.search(title)
-    if not m:
+    if not m or (m[1], m[2], m[3]) == ("5", "24", None):  # "5/24" is Chase's rule on new accounts
         return ""
     mo, d, y = (int(m[1]), int(m[2]), m[3]) if m[1] else (_MONTHS.index(m[4].lower()) + 1, int(m[5]), m[6])
     try:
