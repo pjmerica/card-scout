@@ -3,6 +3,7 @@ import datetime
 import json
 import os
 import sys
+import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -400,6 +401,20 @@ def test_last_known_rates_while_a_portal_is_down():
     h["last_good"]["rakuten"]["read"] = (NOW - datetime.timedelta(days=8)).isoformat()
     assert history.last_known(h, "rakuten", [], NOW.isoformat()) is None, "too old to show"
     assert history.last_known({}, "rakuten", [], NOW.isoformat()) is None
+
+
+def test_feed_of_changes():
+    ev = [changes._event("2026-12-17T20:48:00+00:00", "worse", "offer", "Hyatt & <Co>", was=785, now=307, detail="Was: 60K. Now: 30K", link="https://x/?a=1&b=2"),
+          changes._event("2026-12-18", "new", "transfer bonus", "Chase → Virgin", detail="40% bonus", link="javascript:alert(1)"),
+          changes._event("2026-12-15", "ended", "offer", "Gone", was=500)]
+    xml = changes.feed(ev, "https://site/")
+    ns = {"a": "http://www.w3.org/2005/Atom"}
+    root = ET.fromstring(xml.encode("utf-8"))
+    entries = root.findall("a:entry", ns)
+    assert [e.find("a:title", ns).text for e in entries] == ["Worse: Hyatt & <Co> ($785 → $307)", "New: Chase → Virgin", "Ended: Gone (was $500)"]
+    assert [e.find("a:link", ns).get("href") for e in entries] == ["https://x/?a=1&b=2", "https://site/#changes", "https://site/#changes"]
+    ids = [e.find("a:id", ns).text for e in entries]
+    assert len(set(ids)) == 3 and ids == [e.find("a:id", ns).text for e in ET.fromstring(changes.feed(ev, "https://site/").encode()).findall("a:entry", ns)]
 
 
 def test_rakuten_elevated():

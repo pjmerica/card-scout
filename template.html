@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Card Scout</title>
 <meta name="description" content="The best credit card sign-up offers ranked by first-year value, card-linked shopping offers, card news, cash-back portal rates, point transfer bonuses and bank account bonuses. Updated every 4 hours.">
+<link rel="alternate" type="application/atom+xml" title="Card Scout: what changed" href="feed.xml">
 <style>
 :root{
   --bg:#f5f6f8;--surface:#fff;--surface-2:#eef0f3;--text:#16181d;--muted:#626873;--line:#dfe2e8;
@@ -120,7 +121,7 @@ details.section-note summary{cursor:pointer;color:var(--accent)}details.section-
   <nav class="tabs" role="tablist" id="tabs"></nav>
   <main id="main"></main>
   <footer>Card values are estimates, and offers change or end without notice. Read the issuer's terms before applying. Never carry a balance for rewards.
-    Data: <a href="cards.json">cards.json</a> · <a href="offers.csv">offers.csv</a></footer>
+    Data: <a href="cards.json">cards.json</a> · <a href="offers.csv">offers.csv</a> · <a href="feed.xml">feed of changes</a></footer>
 </div>
 <script>
 const DATA = /*__DATA__*/null;
@@ -280,7 +281,7 @@ function renderChanges(main){
   const day=d=>new Date(d+'T12:00:00').toLocaleDateString([], {weekday:'short',month:'short',day:'numeric'});
   main.innerHTML=`<div class="controls"><input type="search" id="q" placeholder="Search changes…" value="${esc(state.q)}"></div>
     <div class="chips">${Object.values(CHANGE_KINDS).map(([l])=>`<button class="chip ${state.cats.has(l)?'on':''}" data-v="${l}">${l}</button>`).join('')}</div>
-    ${note(`What moved in the last 30 days: sign-up offers (by estimated first-year value), Rakuten's bonuses on new cards, bank bonuses and transfer bonuses that started. The date is when Card Scout first saw the change. Value moves under $25 or 5% are left out. "Ended" means the card or offer is no longer listed.`)}
+    ${note(`What moved in the last 30 days: sign-up offers (by estimated first-year value), Rakuten's bonuses on new cards, bank bonuses and transfer bonuses that started. The date is when Card Scout first saw the change. Value moves under $25 or 5% are left out. "Ended" means the card or offer is no longer listed. To follow these in a feed reader, use <a href="feed.xml">the feed</a>.`)}
     <div class="tblwrap"><table><thead><tr><th>Date</th><th>What</th><th class="n">Change</th><th>Details</th></tr></thead><tbody>
     ${list.slice(0,state.limit).map((e,n)=>`<tr><td style="white-space:nowrap"><span${n&&list[n-1].date===e.date?' class="rep"':''}>${esc(day(e.date))}</span></td>
       <td>${e.link?`<a href="${href(e.link)}" target="_blank" rel="noopener"><b>${esc(e.name)}</b></a>`:`<b>${esc(e.name)}</b>`}<br>

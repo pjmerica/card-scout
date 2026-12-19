@@ -4,6 +4,8 @@ worse, appeared or disappeared; Rakuten's card bonuses; bank bonuses; transfer b
 """
 from __future__ import annotations
 
+import hashlib
+import xml.etree.ElementTree as ET
 from datetime import date, timedelta
 
 import cards
@@ -82,3 +84,31 @@ def build(hist: dict, offers: list[dict], bank: list[dict], transfers: list[dict
     out.sort(key=lambda e: (order[e["kind"]], -abs((e["now"] or 0) - (e["was"] or 0)), e["name"]))
     out.sort(key=lambda e: e["date"], reverse=True)
     return out
+
+
+KIND_WORDS = {"new": "New", "better": "Better", "worse": "Worse", "ended": "Ended"}
+
+
+def feed(events: list[dict], site: str) -> str:
+    """The same changes as an Atom feed (site/feed.xml), for a feed reader."""
+    root = ET.Element("feed", xmlns="http://www.w3.org/2005/Atom")
+    add = lambda parent, tag, text="", **attrs: setattr(ET.SubElement(parent, tag, attrs), "text", text)  # noqa: E731
+    add(root, "title", "Card Scout: what changed")
+    add(root, "id", site)
+    add(root, "link", href=site + "feed.xml", rel="self")
+    add(root, "link", href=site + "#changes")
+    add(root, "updated", NOW.strftime("%Y-%m-%dT%H:%M:%SZ"))
+    author = ET.SubElement(root, "author")
+    add(author, "name", "Card Scout")
+    for e in events:
+        money = lambda x: f"${x:,.0f}"  # noqa: E731
+        move = (f"{money(e['was'])} → {money(e['now'])}" if e["was"] is not None and e["now"] is not None
+                else money(e["now"]) if e["now"] is not None else f"was {money(e['was'])}" if e["was"] is not None else "")
+        entry = ET.SubElement(root, "entry")
+        add(entry, "title", f"{KIND_WORDS[e['kind']]}: {e['name']}" + (f" ({move})" if move else ""))
+        key = "|".join([e["date"], e["kind"], e["what"], e["name"]])  # the same change keeps its id from build to build
+        add(entry, "id", f"tag:pjmerica.github.io,2026:card-scout/{hashlib.sha1(key.encode()).hexdigest()[:16]}")
+        add(entry, "updated", f"{e['date']}T12:00:00Z")
+        add(entry, "link", href=e["link"] if e["link"].startswith(("http://", "https://")) else site + "#changes")
+        add(entry, "summary", " · ".join(x for x in (e["what"].capitalize(), move, e["detail"]) if x))
+    return '<?xml version="1.0" encoding="utf-8"?>\n' + ET.tostring(root, encoding="unicode")

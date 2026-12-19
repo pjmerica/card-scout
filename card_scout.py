@@ -16,7 +16,7 @@ Pipeline
   2. Rank     offers by first-year value model (cards.py); news by explainable score (news.py)
   3. Remember compare with the previous run (history.py): value-up / new offers, elevated rates, NEW news,
               new bank bonuses; also caches the portals' store pages
-  4. Publish  site/index.html, cards.json, offers.csv, history.json
+  4. Publish  site/index.html, cards.json, offers.csv, feed.xml, history.json
 
 Usage:
     python card_scout.py            # full run
@@ -52,7 +52,8 @@ HERE = Path(__file__).resolve().parent
 SITE = HERE / "site"
 TEMPLATE = HERE / "template.html"
 DEAL_SCOUT_URL = "https://pjmerica.github.io/deal-scout/"
-LIVE_DATA_URL = "https://pjmerica.github.io/card-scout/cards.json"
+SITE_URL = "https://pjmerica.github.io/card-scout/"
+LIVE_DATA_URL = SITE_URL + "cards.json"
 
 
 def reddit_items() -> list[Item]:
@@ -245,6 +246,7 @@ def write_outputs(offers, rates, items, status, hist, extra=None) -> Path:
         w.writerow(cols)
         for o in offers:
             w.writerow(["; ".join(o.get(c) or []) if c == "reasons" else o.get(c) for c in cols])
+    (SITE / "feed.xml").write_text(changes.feed(data["changes"], SITE_URL), encoding="utf-8")
     page = TEMPLATE.read_text(encoding="utf-8").replace(
         "/*__DATA__*/null", page_json(data))
     out = SITE / "index.html"
