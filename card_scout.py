@@ -198,6 +198,11 @@ def apply_offer_history_signals(offers: list[dict]) -> None:
     offers.sort(key=lambda x: -x["score"])
 
 
+def page_json(data: dict) -> str:
+    """JSON that is safe inside <script>: with no "<" left, a scraped title can't close the script or open a comment."""
+    return json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
+
+
 def write_outputs(offers, rates, items, status, hist, extra=None) -> Path:
     SITE.mkdir(exist_ok=True)
     extra = extra or {}
@@ -240,7 +245,7 @@ def write_outputs(offers, rates, items, status, hist, extra=None) -> Path:
         for o in offers:
             w.writerow(["; ".join(o.get(c) or []) if c == "reasons" else o.get(c) for c in cols])
     page = TEMPLATE.read_text(encoding="utf-8").replace(
-        "/*__DATA__*/null", json.dumps(data, ensure_ascii=False).replace("</", "<\\/"))
+        "/*__DATA__*/null", page_json(data))
     out = SITE / "index.html"
     out.write_text(page, encoding="utf-8")
     (SITE / ".nojekyll").write_text("", encoding="utf-8")

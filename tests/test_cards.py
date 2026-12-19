@@ -315,6 +315,12 @@ def test_what_changed():
     assert (hyatt["was"], hyatt["now"]) == (785, 307) and "60K" in hyatt["detail"] and "30K" in hyatt["detail"]
 
 
+def test_page_json_cannot_leave_its_script_tag():
+    data = {"t": "</script><script>alert(1)</script> <!--<script> 5 < 6"}
+    out = card_scout.page_json(data)
+    assert "<" not in out and json.loads(out) == data
+
+
 def test_rakuten_elevated():
     h = {"offers": {}, "rakuten": {"macys": {"rates": [["2026-11-01T00:00:00+00:00", 2.0], ["2026-11-02T00:00:00+00:00", 2.0]]}},
          "news": {}, "runs": ["x"]}

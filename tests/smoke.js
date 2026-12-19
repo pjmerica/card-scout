@@ -49,6 +49,13 @@ const harness = `
                     {bankSec:'state'}, {cats:new Set(['Worse'])}, {bankSec:'business', noDD:true}, {st:'MI'}, {st:'CA', bankSort:'amount'}, {limit:1000}];
   for (const t of TABS) for (const v of variants) { reset(t.id); Object.assign(state, v); render(); out[t.id] = check(t.id + ' ' + JSON.stringify(v)).length; }
 
+  // scraped text must not become markup, and a javascript: link must not be clickable
+  const evil = {...DATA.news[0], title:'<img src=x onerror=alert(1)>zqz', link:'javascript:alert(1)', source:'<b>s</b>', sources:['s']};
+  DATA.news.unshift(evil); reset('news'); state.q = 'zqz'; render();
+  const eh = document.getElementById('main').innerHTML.split('class="grid"')[1] || '';
+  if (!eh.includes('zqz') || /<img|javascript:|<b>s/.test(eh)) throw new Error('unsafe feed content rendered: ' + eh.slice(0, 200));
+  DATA.news.shift();
+
   let clicks = 0;
   const click = (b, label) => { if (b && typeof b.onclick === 'function') { b.onclick(); clicks++; check('after click ' + label); } };
   renderTabs();

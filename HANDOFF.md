@@ -270,6 +270,7 @@ next build passes. No open issue means nothing to do. The workflow needs `permis
 - **Re-weight ranking:** offers are in `cards.best_card_offers` (the block that builds `score`); news is `config.CARD_HOT_TERMS`,
   `SHOPPING_RETAILER_BONUS`, `NEWS_HALF_LIFE_DAYS`; history bumps are in `card_scout.apply_offer_history_signals`.
 - **Point valuations:** `cards.POINT_VALUES` (only used when FM has no estimate), and `config.POINT_VALUE_CENTS` for news titles.
+- **Scraped text in the page:** wrap it in `esc()` and every link in `href()` (http and https only). `card_scout.page_json` keeps the data from closing its `<script>`. The smoke test renders a hostile post.
 - **Every logic change needs a regression case** in `tests/test_cards.py`. Any new tab or field must render in `tests/smoke.js`.
 
 ---

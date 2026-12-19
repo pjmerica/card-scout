@@ -118,6 +118,8 @@ const DATA = /*__DATA__*/null;
     const next=cur==='dark'?'light':'dark'; root.setAttribute('data-theme',next); try{localStorage.setItem('cs-theme',next)}catch(e){}};
 })();
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// links come from feeds and scraped pages: only http(s) ones are clickable
+const href=u=>/^https?:\/\//i.test(u??'')?esc(u):'#';
 const fmtAge=d=>d<1/24?'just now':d<1?Math.round(d*24)+'h ago':Math.round(d)+'d ago';
 const TABS=[{id:'offers',label:'💳 Sign-up offers'},{id:'changes',label:'📈 What changed'},{id:'news',label:'📰 Card news & offers'},{id:'cashback',label:'💸 Cash back'},
   {id:'transfers',label:'🔁 Transfer bonuses'},{id:'bank',label:'🏦 Bank bonuses'},
@@ -159,7 +161,7 @@ function renderOffers(main){
   const spend=o=>!o.spend?'':'$'+o.spend.toLocaleString()+(o.months?` <small>/ ${o.months} mo</small>`:'')
     +(o.spend_full?`<br><small>$${o.spend_full.toLocaleString()}${o.months_full?` / ${o.months_full} mo`:''} for the full bonus</small>`:'');
   const ends=o=>!o.expires?'':`<br><span class="b ${days(o.expires)<=14?'warn':''}">Ends ${new Date(o.expires+'T12:00:00').toLocaleDateString([],{month:'short',day:'numeric'})}</span>`;
-  const portal=o=>!o.portal?'':`<br><a href="${esc(o.portal.url)}" target="_blank" rel="noopener" title="Apply through ${esc(o.portal.portal)} with your account set to pay cash (not Amex points). Amounts differ by member, and the app can show more.">+ ${o.portal.up_to?'up to ':''}$${o.portal.amount} through ${esc(o.portal.portal)}</a>${o.portal.elevated?' <span class="b good">Elevated</span>':''}`;
+  const portal=o=>!o.portal?'':`<br><a href="${href(o.portal.url)}" target="_blank" rel="noopener" title="Apply through ${esc(o.portal.portal)} with your account set to pay cash (not Amex points). Amounts differ by member, and the app can show more.">+ ${o.portal.up_to?'up to ':''}$${o.portal.amount} through ${esc(o.portal.portal)}</a>${o.portal.elevated?' <span class="b good">Elevated</span>':''}`;
   const fee=o=>o.annual_fee==null?'':o.annual_fee===0?'$0':`$${o.annual_fee}${o.fee_waived?' <small>(waived yr 1)</small>':''}`;
   main.innerHTML=`<div class="controls">
       <input type="search" id="q" placeholder="Search cards or issuers…" value="${esc(state.q)}">
@@ -170,7 +172,7 @@ function renderOffers(main){
     <p class="section-note">Ranked by estimated first-year value: the bonus plus usable credits, minus the annual fee. Frequent Miler's estimate is used where it exists, otherwise points × a conservative cents-per-point plus cash, minus the fee. Extra weight goes to cards on Doctor of Credit's best-offers list, elevated offers, offers worth more than before, shopping perks, and minimum spends a holiday budget can reach. Spend, fee and end dates come from Frequent Miler's terms for the offer shown (Doctor of Credit's for cards only it lists). Offers past their stated end date are removed. "Through Rakuten" is extra cash for applying through Rakuten's page for that card with your Rakuten account set to pay cash, not Amex points; a fixed amount is counted in the value.</p>
     <div class="tblwrap"><table><thead><tr><th>#</th><th>Card</th><th>Offer</th><th class="n">1st-yr value</th><th class="n">Min spend</th><th class="n">Annual fee</th><th>Why it ranks</th></tr></thead><tbody>
     ${list.slice(0,state.limit).map((o,n)=>`<tr><td class="n">${n+1}</td>
-      <td><a href="${esc(o.link)}" target="_blank" rel="noopener"><b>${esc(o.name)}</b></a><br>
+      <td><a href="${href(o.link)}" target="_blank" rel="noopener"><b>${esc(o.name)}</b></a><br>
         ${o.value_up?'<span class="b good">Value up</span> ':''}${o.new_offer?'<span class="b new">New</span> ':''}${o.elevated?'<span class="b good">Elevated</span> ':''}${o.doc_pick?'<span class="b acc">DoC pick</span> ':''}${o.targeted?'<span class="b warn">Targeted</span> ':''}${o.clothing_perk?'<span class="b">Shopping perk</span>':''}</td>
       <td title="${esc(o.terms||'')}">${esc(o.offer)}${portal(o)}${ends(o)}</td><td class="n"><b>${o.value?'$'+o.value.toLocaleString():''}</b>${o.value_is_estimate&&o.value?' <small>est.</small>':''}${o.portal&&!o.portal.up_to?`<br><small>incl. $${o.portal.amount} ${esc(o.portal.portal)}</small>`:''}</td>
       <td class="n">${spend(o)}</td><td class="n">${fee(o)}</td>
@@ -198,7 +200,7 @@ function renderChanges(main){
     <p class="section-note">What moved in the last 30 days: sign-up offers (by estimated first-year value), Rakuten's bonuses on new cards, bank bonuses and transfer bonuses that started. The date is when Card Scout first saw the change. Value moves under $25 or 5% are left out. "Ended" means the card or offer is no longer listed.</p>
     <div class="tblwrap"><table><thead><tr><th>Date</th><th>What</th><th class="n">Change</th><th>Details</th></tr></thead><tbody>
     ${list.slice(0,state.limit).map((e,n)=>`<tr><td style="white-space:nowrap">${n&&list[n-1].date===e.date?'':esc(day(e.date))}</td>
-      <td>${e.link?`<a href="${esc(e.link)}" target="_blank" rel="noopener"><b>${esc(e.name)}</b></a>`:`<b>${esc(e.name)}</b>`}<br>
+      <td>${e.link?`<a href="${href(e.link)}" target="_blank" rel="noopener"><b>${esc(e.name)}</b></a>`:`<b>${esc(e.name)}</b>`}<br>
         <span class="b ${CHANGE_KINDS[e.kind][1]}">${CHANGE_KINDS[e.kind][0]}</span> <small>${esc(e.what)}${e.business?' · business card':''}</small></td>
       <td class="n">${move(e)}</td><td><small>${esc(e.detail)}</small></td></tr>`).join('')||'<tr><td colspan="4" class="empty">No changes match.</td></tr>'}
     </tbody></table></div>
@@ -216,7 +218,7 @@ function newsHTML(i){
   if(i.votes) b.push(`<span class="b">👍 ${i.votes>0?'+':''}${i.votes}</span>`);
   if(i.is_bf) b.push('<span class="b dark">Holiday</span>');
   const why=i.reasons.slice(0,3).map(r=>`<li>${esc(r)}</li>`).join('')+i.warnings.map(w=>`<li class="w">${esc(w)}</li>`).join('');
-  return `<article class="item"><h3><a href="${esc(i.link)}" target="_blank" rel="noopener">${esc(i.title)}</a></h3>
+  return `<article class="item"><h3><a href="${href(i.link)}" target="_blank" rel="noopener">${esc(i.title)}</a></h3>
     <div class="badges">${b.join('')}</div>${why?`<ul class="why">${why}</ul>`:''}
     <div class="meta"><span>${esc(i.source)}${i.sources.length>1?' +'+(i.sources.length-1):''}${i.published?' · '+fmtAge(i.age_days):''}</span><span class="score" title="Card Scout score">★ ${Math.round(i.score)}</span></div></article>`;
 }
@@ -243,7 +245,7 @@ function renderCashback(main){
   const hist=x=>[x.usual!=null&&x.usual!==x.pct?`usual ${x.usual}%`:'',x.max_seen!=null&&x.max_seen>Math.max(x.pct,x.usual??0)?`high ${x.max_seen}%`:''].filter(Boolean).join(' · ');
   const cell=(r,p)=>{const x=r[p]; if(!x) return '<td class="n"><small>not listed</small></td>';
     const best=r.best&&r.best.toLowerCase()===p&&x.pct>0;
-    return `<td class="n${best?' best':''}"><a href="${esc(x.url)}" target="_blank" rel="noopener"><b>${esc(x.rate)}</b></a>${x.elevated?' <span class="b good">Elevated</span>':''}
+    return `<td class="n${best?' best':''}"><a href="${href(x.url)}" target="_blank" rel="noopener"><b>${esc(x.rate)}</b></a>${x.elevated?' <span class="b good">Elevated</span>':''}
       ${hist(x)?`<br><small>${hist(x)}</small>`:''}</td>`;};
   main.innerHTML=`<div class="controls"><input type="search" id="q" placeholder="Search stores…" value="${esc(state.q)}"></div>
     <p class="section-note">Cash back at clothing and department stores from two portals, read live: <b>Rakuten</b> and <b>BeFrugal</b>. The higher rate is shaded. <b>Elevated</b> means above that store's usual rate in Card Scout's history. Rakuten can pay in Amex Membership Rewards points instead of cash if you link an eligible Amex card. Click through the portal, then pay with your best card and add any card-linked offer (see the Playbook). TopCashback and Capital One Shopping can't be read by a script, so check them by hand for big purchases.</p>
@@ -264,7 +266,7 @@ function renderTransfers(main){
     ${progs.length>1?`<div class="chips">${progs.map(p=>`<button class="chip ${state.cats.has(p)?'on':''}" data-v="${esc(p)}">${esc(p)}</button>`).join('')}</div>`:''}
     <p class="section-note">Current and upcoming bonuses for moving bank points (Amex, Chase, Citi, Capital One, Bilt…) to airline and hotel programs, from Frequent Miler. Each one is compared with every past bonus for the same pair that Frequent Miler has recorded since 2017. Only transfer when you have a specific award booked or ready to book: points can't be moved back.</p>
     <div class="tblwrap"><table><thead><tr><th>From → to</th><th class="n">Bonus</th><th>Dates</th><th>Compared with past bonuses</th></tr></thead><tbody>
-    ${list.map(t=>`<tr><td><a href="${esc(t.link)}" target="_blank" rel="noopener"><b>${esc(t.from)}</b> → ${esc(t.to)}</a><br>
+    ${list.map(t=>`<tr><td><a href="${href(t.link)}" target="_blank" rel="noopener"><b>${esc(t.from)}</b> → ${esc(t.to)}</a><br>
         ${t.record?'<span class="b good">Biggest ever</span> ':''}${t.first_time?'<span class="b new">First time</span> ':''}${!t.record&&t.past_best!=null&&t.pct===t.past_best?'<span class="b acc">Ties best</span> ':''}${t.up_to?'<span class="b">Up to</span>':''}</td>
       <td class="n"><b>${t.pct!=null?(t.up_to?'up to ':'')+t.pct+'%':esc(t.details)}</b></td>
       <td>${esc(fmtDate(t.start))} – ${esc(fmtDate(t.end))}<br>${left(t)}</td>
@@ -292,7 +294,7 @@ function renderBank(main){
     <p class="section-note">Bank account sign-up bonuses from Doctor of Credit's best-bonuses page, in its order (best first) unless you sort by size. The biggest amounts often need a large deposit held for months: open the post for the full terms. Most banks check ChexSystems rather than your credit report (a "soft pull"). Bonuses count as interest income for taxes. Showing ${Math.min(list.length,state.limit)} of ${list.length}.</p>
     <div class="tblwrap"><table><thead><tr><th>#</th><th>Bonus</th><th>Direct deposit</th><th>Credit check</th><th>Where</th></tr></thead><tbody>
     ${list.slice(0,state.limit).map((b,n)=>`<tr><td class="n">${n+1}</td>
-      <td><a href="${esc(b.link)}" target="_blank" rel="noopener"><b>${esc(b.name)}</b></a>${b.offer_link?` · <a href="${esc(b.offer_link)}" target="_blank" rel="noopener nofollow"><small>bank's page</small></a>`:''}<br>
+      <td><a href="${href(b.link)}" target="_blank" rel="noopener"><b>${esc(b.name)}</b></a>${b.offer_link?` · <a href="${href(b.offer_link)}" target="_blank" rel="noopener nofollow"><small>bank's page</small></a>`:''}<br>
         ${b.is_new?'<span class="b new">New</span> ':''}${b.amount_up?`<span class="b good">Up from $${(b.prev_amount||0).toLocaleString()}</span> `:''}<span class="b">${esc(SEC[b.section]||b.section)}</span>
         ${b.note?`<br><small>${esc(b.note.slice(0,200))}${b.note.length>200?'…':''}</small>`:''}</td>
       <td>${dd(b)}</td><td>${b.pull?esc(b.pull)+' pull':'<small>'+esc(b.pull_text||'unknown')+'</small>'}${b.funding?`<br><small>${esc(b.funding)}</small>`:''}</td><td>${where(b)}</td></tr>`).join('')||'<tr><td colspan="5" class="empty">No bonuses match.</td></tr>'}
@@ -324,7 +326,7 @@ function renderHow(main){
   main.innerHTML=`<h2>How the ranking works</h2><div class="method">${M.map(([t,p])=>`<div><h3>${esc(t)}</h3><p>${esc(p)}</p></div>`).join('')}</div>
     <h2>Sources (${DATA.counts.sources_ok}/${DATA.counts.sources_total} online)</h2>
     <div class="tblwrap"><table><thead><tr><th>Source</th><th>Type</th><th>Status</th><th class="n">Items</th></tr></thead><tbody>
-    ${s.map(x=>`<tr><td><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)}</a></td><td>${esc(x.kind)}</td><td class="${x.ok?'ok':'bad'}">${x.ok?'online':'unavailable'}</td><td class="n">${x.count}</td></tr>`).join('')}
+    ${s.map(x=>`<tr><td><a href="${href(x.url)}" target="_blank" rel="noopener">${esc(x.name)}</a></td><td>${esc(x.kind)}</td><td class="${x.ok?'ok':'bad'}">${x.ok?'online':'unavailable'}</td><td class="n">${x.count}</td></tr>`).join('')}
     </tbody></table></div>`;
 }
 function render(){
