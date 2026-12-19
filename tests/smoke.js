@@ -42,11 +42,11 @@ const harness = `
     return h;
   };
   const reset = (tab) => Object.assign(state, {tab, q:'', cardType:'personal', limit:50, cats:new Set(), newOnly:false, noFee:false, reachable:false,
-                                               bankSec:'all', st:'', noDD:false, bankSort:'doc'});
+                                               bankSec:'all', st:'', noDD:false, bankSort:'doc', sort:'rank'});
   const firstProg = (DATA.transfers || [])[0];
   const variants = [{}, {cardType:'business'}, {noFee:true}, {reachable:true}, {q:'chase'}, {newOnly:true},
                     {cats:new Set(['Shopping & Card-Linked Offers'])}, {cats:new Set([firstProg ? firstProg.from : 'x'])},
-                    {bankSec:'state'}, {cats:new Set(['Worse'])}, {bankSec:'business', noDD:true}, {st:'MI'}, {st:'CA', bankSort:'amount'}, {limit:1000}];
+                    {sort:'value'}, {sort:'back'}, {sort:'spend'}, {sort:'fee', cardType:'business'}, {sort:'ends'}, {bankSec:'state'}, {cats:new Set(['Worse'])}, {bankSec:'business', noDD:true}, {st:'MI'}, {st:'CA', bankSort:'amount'}, {limit:1000}];
   for (const t of TABS) for (const v of variants) { reset(t.id); Object.assign(state, v); render(); out[t.id] = check(t.id + ' ' + JSON.stringify(v)).length; }
 
   // scraped text must not become markup, and a javascript: link must not be clickable
@@ -55,6 +55,14 @@ const harness = `
   const eh = document.getElementById('main').innerHTML.split('class="grid"')[1] || '';
   if (!eh.includes('zqz') || /<img|javascript:|<b>s/.test(eh)) throw new Error('unsafe feed content rendered: ' + eh.slice(0, 200));
   DATA.news.shift();
+
+  // each sort really orders the list
+  const cards = DATA.offers.filter(o => !o.business), by = k => [...cards].sort(SORTS[k][1]);
+  if (by('value')[0].value !== Math.max(...cards.map(o => o.value || 0))) throw new Error('value sort');
+  if (by('spend')[0].spend !== Math.min(...cards.filter(o => o.spend).map(o => o.spend_full || o.spend))) throw new Error('spend sort');
+  if (by('fee')[0].annual_fee !== 0 || by('fee').at(-1).annual_fee === 0) throw new Error('fee sort');
+  const ends = by('ends').map(o => o.expires).filter(Boolean);
+  if (ends.join() !== [...ends].sort().join() || (ends.length && !by('ends')[0].expires)) throw new Error('end date sort');
 
   let clicks = 0;
   const click = (b, label) => { if (b && typeof b.onclick === 'function') { b.onclick(); clicks++; check('after click ' + label); } };
@@ -66,6 +74,7 @@ const harness = `
     for (const l of __lastLists.slice(before).map(x => x.slice())) for (const b of l) { click(b, tb.dataset.tab + ' ' + JSON.stringify(b.dataset)); reset(tb.dataset.tab); render(); }
     for (const id of ['noFee', 'reach', 'newBtn', 'noDD', 'bankSort', 'more']) { const e = __el(id); click(e, tb.dataset.tab + ' #' + id); e.onclick = null; }
     const sel = __el('stSel'); if (typeof sel.onchange === 'function') { sel.onchange({target:{value:'NY'}}); clicks++; check(tb.dataset.tab + ' state select'); sel.onchange = null; }
+    const so = __el('sortSel'); if (typeof so.onchange === 'function') { so.onchange({target:{value:'back'}}); clicks++; check(tb.dataset.tab + ' sort'); so.onchange = null; }
     const q = __el('q'); if (typeof q.oninput === 'function') { q.oninput({target:{value:'amex', selectionStart:4}}); clicks++; check(tb.dataset.tab + ' search'); q.oninput = null; }
     reset(tb.dataset.tab);
   }

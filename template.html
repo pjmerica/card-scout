@@ -127,7 +127,7 @@ const TABS=[{id:'offers',label:'💳 Sign-up offers'},{id:'changes',label:'📈 
 const BANK_SECS=[['all','All'],['checking','Checking'],['savings','Savings'],['business','Business'],['state','State & local']];
 const NEWS_CATS=['Shopping & Card-Linked Offers','Sign-up Bonuses','Bank & Brokerage Bonuses','Points, Awards & Transfers','Card & Points News'];
 let state={tab:'offers',q:'',cardType:'personal',limit:50,cats:new Set(),newOnly:false,noFee:false,reachable:false,
-  bankSec:'all',st:'',noDD:false,bankSort:'doc'};
+  sort:'rank',bankSec:'all',st:'',noDD:false,bankSort:'doc'};
 try{const s=localStorage.getItem('cs-state'); if(s) state.st=s;}catch(e){}
 try{const t=localStorage.getItem('cs-tab'); if(TABS.some(x=>x.id===t)) state.tab=t;}catch(e){}
 const matchQ=t=>!state.q.trim()||t.toLowerCase().includes(state.q.trim().toLowerCase());
@@ -151,6 +151,14 @@ function bindSearch(){
   qi.oninput=e=>{state.q=e.target.value; state.limit=50; const p=e.target.selectionStart; render(); const n=document.getElementById('q'); if(n){n.focus(); n.setSelectionRange(p,p);}};
 }
 
+// value per dollar of required spend; under $500 of spend counts as $500, or "any purchase" offers would all tie for first
+const need=o=>o.spend_full||o.spend||0;
+const backPct=o=>need(o)&&o.value>0?o.value/Math.max(500,need(o)):0;
+const last=(x,bad)=>x==null||x===''||x===bad?Infinity:x;
+const SORTS={rank:['Best overall',null],value:['Highest value',(a,b)=>(b.value||0)-(a.value||0)],back:['Most back per $ spent',(a,b)=>backPct(b)-backPct(a)],
+  spend:['Lowest spend',(a,b)=>last(need(a),0)-last(need(b),0)],fee:['Lowest annual fee',(a,b)=>last(a.annual_fee)-last(b.annual_fee)],
+  ends:['Ending soonest',(a,b)=>String(a.expires||'9').localeCompare(String(b.expires||'9'))]};
+
 function renderOffers(main){
   // an offer whose stated last day has passed since this page was built is hidden (the next build drops it)
   const today=new Date().toLocaleDateString('en-CA');
@@ -158,8 +166,10 @@ function renderOffers(main){
   let list=DATA.offers.filter(o=>(state.cardType==='business')===!!o.business&&!(o.expires&&o.expires<today)).filter(o=>matchQ(o.name+' '+o.offer));
   if(state.noFee) list=list.filter(o=>o.annual_fee===0||o.fee_waived);
   if(state.reachable) list=list.filter(o=>o.spend&&(o.spend_full||o.spend)<=5000);
+  if(SORTS[state.sort][1]) list=[...list].sort(SORTS[state.sort][1]);  // ties keep the overall ranking
   const spend=o=>!o.spend?'':'$'+o.spend.toLocaleString()+(o.months?` <small>/ ${o.months} mo</small>`:'')
-    +(o.spend_full?`<br><small>$${o.spend_full.toLocaleString()}${o.months_full?` / ${o.months_full} mo`:''} for the full bonus</small>`:'');
+    +(o.spend_full?`<br><small>$${o.spend_full.toLocaleString()}${o.months_full?` / ${o.months_full} mo`:''} for the full bonus</small>`:'')
+    +(need(o)>=500&&backPct(o)>0?`<br><small>${Math.round(backPct(o)*100)}% back</small>`:'');
   const ends=o=>!o.expires?'':`<br><span class="b ${days(o.expires)<=14?'warn':''}">Ends ${new Date(o.expires+'T12:00:00').toLocaleDateString([],{month:'short',day:'numeric'})}</span>`;
   const portal=o=>!o.portal?'':`<br><a href="${href(o.portal.url)}" target="_blank" rel="noopener" title="Apply through ${esc(o.portal.portal)} with your account set to pay cash (not Amex points). Amounts differ by member, and the app can show more.">+ ${o.portal.up_to?'up to ':''}$${o.portal.amount} through ${esc(o.portal.portal)}</a>${o.portal.elevated?' <span class="b good">Elevated</span>':''}`;
   const fee=o=>o.annual_fee==null?'':o.annual_fee===0?'$0':`$${o.annual_fee}${o.fee_waived?' <small>(waived yr 1)</small>':''}`;
@@ -168,8 +178,9 @@ function renderOffers(main){
       <div class="seg" role="group" aria-label="Card type"><button data-v="personal" aria-pressed="${state.cardType==='personal'}">Personal</button><button data-v="business" aria-pressed="${state.cardType==='business'}">Business</button></div>
       <div class="seg"><button id="noFee" aria-pressed="${state.noFee}">No fee yr 1</button></div>
       <div class="seg"><button id="reach" aria-pressed="${state.reachable}">Min spend ≤ $5k</button></div>
+      <select id="sortSel" aria-label="Sort by">${Object.entries(SORTS).map(([v,[l]])=>`<option value="${v}"${state.sort===v?' selected':''}>Sort: ${l}</option>`).join('')}</select>
     </div>
-    <p class="section-note">Ranked by estimated first-year value: the bonus plus usable credits, minus the annual fee. Frequent Miler's estimate is used where it exists, otherwise points × a conservative cents-per-point plus cash, minus the fee. Extra weight goes to cards on Doctor of Credit's best-offers list, elevated offers, offers worth more than before, shopping perks, and minimum spends a holiday budget can reach. Spend, fee and end dates come from Frequent Miler's terms for the offer shown (Doctor of Credit's for cards only it lists). Offers past their stated end date are removed. "Through Rakuten" is extra cash for applying through Rakuten's page for that card with your Rakuten account set to pay cash, not Amex points; a fixed amount is counted in the value.</p>
+    <p class="section-note">Ranked by estimated first-year value: the bonus plus usable credits, minus the annual fee. Frequent Miler's estimate is used where it exists, otherwise points × a conservative cents-per-point plus cash, minus the fee. Extra weight goes to cards on Doctor of Credit's best-offers list, elevated offers, offers worth more than before, shopping perks, and minimum spends a holiday budget can reach. Spend, fee and end dates come from Frequent Miler's terms for the offer shown (Doctor of Credit's for cards only it lists). Offers past their stated end date are removed. "Through Rakuten" is extra cash for applying through Rakuten's page for that card with your Rakuten account set to pay cash, not Amex points; a fixed amount is counted in the value. "% back" is the first-year value divided by the spend the full bonus needs.</p>
     <div class="tblwrap"><table><thead><tr><th>#</th><th>Card</th><th>Offer</th><th class="n">1st-yr value</th><th class="n">Min spend</th><th class="n">Annual fee</th><th>Why it ranks</th></tr></thead><tbody>
     ${list.slice(0,state.limit).map((o,n)=>`<tr><td class="n">${n+1}</td>
       <td><a href="${href(o.link)}" target="_blank" rel="noopener"><b>${esc(o.name)}</b></a><br>
@@ -181,6 +192,7 @@ function renderOffers(main){
     ${list.length>state.limit?`<button class="more" id="more">Show more (${list.length-state.limit} left)</button>`:''}`;
   main.querySelectorAll('.seg button[data-v]').forEach(b=>b.onclick=()=>{state.cardType=b.dataset.v;state.limit=50;render();});
   document.getElementById('noFee').onclick=()=>{state.noFee=!state.noFee;render();};
+  document.getElementById('sortSel').onchange=e=>{state.sort=e.target.value;state.limit=50;render();};
   document.getElementById('reach').onclick=()=>{state.reachable=!state.reachable;render();};
   const m=document.getElementById('more'); if(m) m.onclick=()=>{state.limit+=50;render();};
   bindSearch();
